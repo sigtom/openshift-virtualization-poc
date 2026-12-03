@@ -54,3 +54,15 @@ Sizes, versions and wording must be checked against the installed release.
 - [stress-ng](https://github.com/ColinIanKing/stress-ng) and `man stress-ng` (`--vm-bytes`, `--vm-hang`, `--timeout`; verify `--vm-hang 0` on the installed build).
 - [iperf3 manual page](https://github.com/esnet/iperf/blob/master/src/iperf3.1): `-B`, `-R`, `-p`, `-u`, `-b`, `-t`, `-O`, `-i`.
 - [HammerDB documentation](https://www.hammerdb.com/docs/) (case 03, optional).
+
+## Metric meanings and example values
+
+These pages define what the metrics mean. The example review points in the
+[administrator guide](ADMIN-GUIDE.md#example-review-points-agree-before-testing) are local
+planning values the owner agrees before testing; they are not taken from these pages.
+
+- [OpenShift 4.21 Virtualization book](https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html-single/virtualization/index) (higher VM density, section 5.7)
+- [OpenShift 4.22 Virtualization book](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html-single/virtualization/index)
+- [KubeVirt metrics](https://kubevirt.io/monitoring/metrics.html) (`vcpu_delay` scheduler delay, `vcpu_wait` I/O wait)
+- [Prometheus query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/) (`rate()` handles counter resets and gives a per-second value; do not threshold a raw counter)
+- [Kubernetes node-pressure eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/) (kubelet memory thresholds; there is no universal safe production floor)
