@@ -203,6 +203,31 @@ Rules:
 - Save the exact queries privately. Filter to the one VM and disk; do not add or multiply unrelated series.
 - Native PVC capacity metrics (`kubelet_volume_stats_*`) report space, **not IOPS**.
 
+### Example review points (agree before testing)
+
+These numbers are **local planning examples**, not product or vendor limits and not
+defaults. The sources only define what each metric means. Agree each value (or replace
+it) with the owner, write it on the [results sheet](RESULTS-TEMPLATE.md#approved-review-points-owner-fills-before-testing), then test. Reaching a review point
+means *look closer and decide*; it is not an automatic fail. A series with no data is
+**Not available**, never zero. Use your agreed cap and block size. In the default example (cap 100 IOPS, 4 KiB), the
+ceiling is 100 × 4 KiB = 400 KiB/s.
+For latency changes, use the same statistic from the same active workload. If the reference
+is zero, missing or below measurement precision, record absolute values instead of a percentage.
+
+| Watch (Scope; unit) | Example review point | When | What to do |
+| --- | --- | --- | --- |
+| Guest IOPS (fio; one VM; IOPS) | Below 90% of the **agreed cap** (example: cap 100 gives 90) | Completed I/O over a full measured repeat (180 s), counted for that whole window | Check the load generator, latency and the disk mapping. It is not proof that the array cannot deliver |
+| Guest throughput (fio; KiB/s) | Below 90% of cap × block size (example: 100 × 4 KiB = 400, so 360) | Same | Same |
+| Cap reached | The configured cap (example: 100 IOPS) | Any repeat | Shows the cap, not capacity. Do not raise the cap to find out |
+| VM disk IOPS (*Read IOPS* query; mapped disk; IOPS) | Need not equal the guest cap; the layers count I/O differently | At least 4 scrapes inside the `[2m]` window, which lies inside the 180 s measure | Check the rate is filtered to the exact disk and the trend rises, holds and falls. Too few samples: lengthen the window only while it still fits entirely inside the measurement, otherwise **Blocked**. Do not read the native IOPS card (unverified) |
+| Guest latency (fio mean, p95, p99; ms; each kept separate) | 20% or more above a matched **active** reference (example: p95 5 ms → 6 ms) | Only if the owner has that reference for the same workload | No reference: record the absolute value and the owner's budget; infer no pass |
+| VM disk latency (*Read latency ms*; weighted mean; ms) | Same 20% rule, against its own matched active reference | Same | Never compare it with fio percentiles or infer a backend percentile |
+| Idle baseline and recovery | Not an active reference | Idle windows | Zero operations give no latency (**No data** is expected). Check IOPS and KiB/s are near the pre-test idle, allowing normal OS background I/O |
+| New I/O errors, paused VM, restart or migration | Any occurrence | Any time | The run is invalid. Stop the load and hand over to the administrator |
+
+Dell metrics stay optional and deferred: **N/A** if unavailable; never infer them from
+another backend.
+
 **How to compare layers.** Compare timing and trend: the graphs should rise when the workload starts, hold
 while it runs and fall at the end, and be broadly the same order of magnitude. Do **not** expect the same figure as the
 guest: the guest tool, the VM disk counters and any backend count different things (merged or split I/O, OS

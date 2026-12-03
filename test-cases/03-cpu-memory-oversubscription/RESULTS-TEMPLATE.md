@@ -115,6 +115,20 @@ CPU and memory bandwidth results do not establish application performance.
 | OOM kills, evictions, restarts, **migrations** (any = invalid run) | | | | |
 | Series not available on this version | | | | |
 
+## Approved review points (owner fills before testing)
+
+Examples in the [administrator guide](ADMIN-GUIDE.md#example-review-points-agree-before-testing) are not pre-approved. Leave thresholds blank until the owner agrees. Record the unit, window, action and baseline or source for each; use Reached? = Yes / No / Not available. These review points do not replace any existing abort or stop limit (the stop floors above stay separate).
+
+| Metric and scope | Approved threshold (unit) | Window | Action | Baseline / source | Reached? |
+| --- | --- | --- | --- | --- | --- |
+| CPU throughput (measured VM) | | | | | |
+| CPU latency (measured VM) | | | | | |
+| Memory throughput (measured VM) | | | | | |
+| Memory latency (measured VM) | | | | | |
+| Host CPU busy / pressure (node) | | | | | |
+| Memory available context (node) | | | | | |
+| Swap and other | | | | | |
+
 ## Final results
 
 | Result | Outcome | Notes |
@@ -125,4 +139,5 @@ CPU and memory bandwidth results do not establish application performance.
 | VM paging Observed / Not observed / Blocked (separate from performance) | | |
 | Loaded runs valid: stable agreed load, safe headroom, no eviction, OOM, restart or migration | | |
 | Recovery returns to baseline | | |
+| Review points reached, and the owner's decision | | |
 | Restored every shared setting changed | | |

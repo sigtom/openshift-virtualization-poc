@@ -63,6 +63,19 @@ version and concurrency frozen): ______ (**not reported** if it cannot report th
 
 Series not available on this version: ______
 
+## Approved review points (owner fills before testing)
+
+Examples in the [administrator guide](ADMIN-GUIDE.md#example-review-points-agree-before-testing) are not pre-approved. Leave thresholds blank until the owner agrees. Record the unit, window, action and baseline or source for each; use Reached? = Yes / No / Not available. These review points do not replace any existing abort or stop limit.
+
+| Metric and scope | Approved threshold (unit) | Window | Action | Baseline / source | Reached? |
+| --- | --- | --- | --- | --- | --- |
+| Receiver goodput | | | | | |
+| RTT / jitter | | | | | |
+| UDP loss | | | | | |
+| TCP retransmits (interval) | | | | | |
+| NIC utilisation, RX and TX separately | | | | | |
+| Drops / errors | | | | | |
+
 ## Final results
 
 | Result | Outcome | Notes |
@@ -70,4 +83,5 @@ Series not available on this version: ______
 | Baseline stable | | |
 | Contention effect observed / not observed (**not observed on same-host or an unfilled link is not a finding**) | | |
 | Recovery returns to baseline | | |
+| Review points reached, and the owner's decision | | |
 | Everything touched was restored (tools, ports, policy, labels) | | |

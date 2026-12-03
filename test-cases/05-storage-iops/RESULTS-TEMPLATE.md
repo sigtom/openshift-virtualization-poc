@@ -64,10 +64,24 @@ Required layers agreed before the run (tick): [ ] guest workload  [ ] VM disk me
 | VM disk metrics | | | | |
 | Dell PowerFlex (deferred; CSM needed only for exported metrics) | Optional | Not run / Not available | | Recorded separately |
 
+## Approved review points (owner fills before testing)
+
+Examples in the [administrator guide](ADMIN-GUIDE.md#example-review-points-agree-before-testing) are not pre-approved. Leave thresholds blank until the owner agrees. Record the unit, window, action and baseline or source for each; use Reached? = Yes / No / Not available. These review points do not replace any existing abort or stop limit.
+
+| Metric and scope | Approved threshold (unit) | Window | Action | Baseline / source | Reached? |
+| --- | --- | --- | --- | --- | --- |
+| Guest IOPS | | | | | |
+| Guest throughput | | | | | |
+| Guest latency (mean / p95 / p99) | | | | | |
+| VM disk IOPS | | | | | |
+| VM disk latency (weighted mean) | | | | | |
+| Recovery idle | | | | | |
+
 ## Final
 
 | Result | Outcome |
 | --- | --- |
-| Native case (**Pass only if every required layer above has evidence**; otherwise Blocked / Not run) | |
+| Evidence complete (**Pass only if every required layer above has evidence**; otherwise Blocked / Not run) | |
+| Performance meets agreed limits (Yes / No / Not agreed; evidence alone does not decide it, and the examples do not guarantee it) | |
 | Optional layers (separate; do not change the native result) | |
 | Fixture removed; helper disposition recorded; existing VM unchanged | |

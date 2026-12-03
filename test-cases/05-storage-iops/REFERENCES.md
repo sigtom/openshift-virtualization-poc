@@ -39,3 +39,15 @@ was reviewed. This does not replace checking the installed release: every Dell e
 deferred and untested on the actual backend.
 
 Additional support checks: [storage platforms](https://www.dell.com/support/manuals/en-us/container-storage-modules/csm_support_matrix_118/Storage-platforms?guid=guid-3e0c8824-ff76-498e-baf8-0b6ea57254b7&lang=en-us) and [lifecycle guidance](https://www.dell.com/support/manuals/en-us/container-storage-modules/csm_life_cycle_management_guide/Upgrading-Container-Storage-Modules?guid=guid-8f29b6c5-ef6c-4906-9e9d-dc98649cd4e2&lang=en-us). Driver upgrade or migration is outside this case.
+
+## Metric meanings and example values
+
+These pages define what the metrics mean. The example review points in the
+[administrator guide](ADMIN-GUIDE.md#example-review-points-agree-before-testing) are local
+planning values the owner agrees before testing; they are not taken from these pages.
+
+- [OpenShift 4.21 Virtualization book](https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html-single/virtualization/index)
+- [OpenShift 4.22 Virtualization book](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html-single/virtualization/index)
+- [KubeVirt metrics](https://kubevirt.io/monitoring/metrics.html) (storage operation and summed operation-time counters)
+- [Prometheus query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/) (`rate()` for counters)
+- [fio documentation](https://fio.readthedocs.io/en/latest/fio_doc.html) (`rate_iops` is a ceiling; latency statistics and units)

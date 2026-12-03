@@ -423,6 +423,63 @@ and filter the other host series to that same instance. Never average all hosts.
 | Evictions, OOM kills | `kube_pod_status_reason{reason="Evicted"}`, `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}` |
 | Migrations | **Virtualization → Migrations / events**, or `oc get vmim -A`; metric prefix `kubevirt_vmi_migration` |
 
+### Example review points (agree before testing)
+
+These numbers are **local planning examples**, not product or vendor limits and not
+defaults. The sources only define what each metric means. Agree each value (or replace
+it) with the owner, write it on the [results sheet](RESULTS-TEMPLATE.md#approved-review-points-owner-fills-before-testing), then test. Reaching a review point
+means *look closer and decide*; it is not an automatic fail. A series that is missing
+is **Not available**, never zero. A 5-minute review point needs five continuous
+minutes of data; a shorter test cannot establish it. Not every counter needs a number.
+
+**Workload result** (measured VM; guest `poc-sysbench` output; unit as printed, e.g.
+events/s, MiB/s, ms). Compare the **median of the 3 loaded repeats** with the **median of
+the 3 matched baselines** (same command, warm-up and measure time). For recovery, use the
+**median of the 3 recovery repeats**.
+
+| Watch | Example review point | When | What to do |
+| --- | --- | --- | --- |
+| Throughput | 10% or more **below** baseline median | Loaded repeats, each phase | Note the contention effect; check competitor count, vCPU delay and the host rows below |
+| Latency (avg, p95 or max; compare the same statistic) | 20% or more **above** baseline median | Same | Same; do not compare avg with p95 |
+| Recovery (median of 3) | Throughput more than 10% below, or latency more than 20% above, the baseline median | After the existing 5-minute wait | Check that the load and holds ended. Keep every result and review the agreed limit with the owner |
+
+Throughput drop % = 100 × (baseline − loaded) ÷ baseline. Latency rise % = 100 × (loaded −
+baseline) ÷ baseline. A zero or missing baseline is **Not comparable**; a baseline near zero,
+below the measurement precision, cannot be meaningfully converted to a percentage: record the
+absolute values. If the baseline repeats vary by more than the agreed review point, record that
+variation and agree a usable limit; do not treat every 10% change as significant degradation.
+Worked examples: 1000 → 900 events/s is a 10% drop; 10000 → 9000 MiB/s is a 10% drop;
+1 → 1.2 ms is a 20% rise. If the workload, command or timing differs, the
+runs are not comparable: repeat the test the same way; do not shorten it.
+
+**Host and VM signals** (read for the same windows; they explain a result, they do not replace it).
+
+| Watch (Scope; unit) | Example review point | When | What to do |
+| --- | --- | --- | --- |
+| Host CPU busy (*Host CPU busy* query; node; %) | 80% or more | 5 minutes, during load | Expected under stress. Compare with the VM result; not a fail by itself |
+| Host CPU pressure (*Host CPU pressure*; node; rate) | 0.10 or higher: at least one task waiting for CPU for 10% of wall time | Whole measured window, only where PSI is already enabled | Note it beside the VM result. Do not enable PSI for this |
+| vCPU delay (*Guest vCPU delay*; one VM; seconds per second) | No fixed number | Compare loaded with baseline | The value is per vCPU, not a whole-VM percentage. A rise with a throughput drop supports CPU contention. Raw counter ticks are not percentages |
+| CPU throttle ratio (compute container of the measured launcher pod; 0 to 1, not %) | No fixed number | Only if a CPU limit is already configured | Query below. No limit or no data: **N/A**. Do not change CPU limits for this |
+| Node `MemAvailable` ÷ `MemTotal` (node; %) | Below 10% | 2 minutes | **Context only.** Use the percentage query below. The kubelet node and pod available floors and sample freshness in [MEMORY-DENSITY](MEMORY-DENSITY.md#step-8-verify-the-effective-request-qos-and-cgroup-swap-on-the-launcher) stay the stop rules |
+| Host swap (node; GiB, pages/s) and VM paging (launcher `compute` container; bytes) | Zero VM swap is valid. A rising rate alone is not a failure | Compare with the performance result | Host swap alone does not show VM attribution: use the launcher's `compute` swap, as in the [three questions](MEMORY-DENSITY.md#three-questions). Guest OS swap counters are a different measurement |
+| Assigned guest RAM ÷ physical RAM (*Assigned guest RAM*; node) | Above 1 shows assigned overcommit | Per memory step | It is the tested ratio, not a safe production ratio |
+| Any new OOM kill, eviction, paused VM, node `NotReady`, VM restart or migration | Any occurrence | Any time | The run is invalid (rule below). Stop the test load and hand over to the administrator. Do not tune RAM, eviction or swappiness |
+
+Node memory available (%):
+
+~~~promql
+100 * node_memory_MemAvailable_bytes{instance="INSTANCE"}
+/ node_memory_MemTotal_bytes{instance="INSTANCE"}
+~~~
+
+Throttle ratio (both parts use the same exact selector): `POD` is the measured VM's own launcher
+pod, copied from **Workloads → Pods** in the project (the name changes if the VM restarts).
+
+~~~promql
+sum(rate(container_cpu_cfs_throttled_periods_total{namespace="PROJECT",pod="POD",container="compute"}[1m]))
+/ (sum(rate(container_cpu_cfs_periods_total{namespace="PROJECT",pod="POD",container="compute"}[1m])) > 0)
+~~~
+
 <a id="assigned-memory"></a>
 
 To show the assigned RAM, open **Observe → Metrics**, select **All Projects**,

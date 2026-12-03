@@ -367,6 +367,46 @@ interface traffic, which includes protocol overhead rather than just delivered d
 Also record per run: iperf3 goodput, Retr, RTT, UDP loss/jitter, UDP offered rate.
 Any **VM migration, restart, or node event** in the window invalidates the run.
 
+### Example review points (agree before testing)
+
+These numbers are **local planning examples**, not product or vendor limits and not
+defaults. The sources only define what each metric means. Agree each value (or replace
+it) with the owner, write it on the [results sheet](RESULTS-TEMPLATE.md#approved-review-points-owner-fills-before-testing), then test. Reaching a review point
+means *look closer and decide*; it is not an automatic fail. A series that is missing
+is **Not available**, never zero. A 5-minute review point needs five continuous
+minutes of data; a shorter test cannot establish it.
+
+**Compare only like with like:** same path, protocol, direction, offered rate, payload
+size and parallelism. Compare the median of 3 loaded repeats with the median of 3 matched
+baselines; for recovery use the median of 3 recovery repeats. Goodput decline % = 100 ×
+(baseline − loaded) ÷ baseline. RTT or jitter rise % = 100 × (loaded − baseline) ÷ baseline.
+A zero or missing baseline is **Not comparable**; a baseline near zero, below the measurement
+precision, cannot be meaningfully converted to a percentage, so record the absolute values.
+If baseline repeats vary by more than the agreed review point, record the variation and agree
+a usable limit; do not treat every 10% change as significant degradation.
+
+| Watch (Scope; unit) | Example review point | When | What to do |
+| --- | --- | --- | --- |
+| Receiver goodput (iperf3 receiver summary; Mbit/s) | 10% or more **below** the baseline median | Loaded repeats | Note the contention effect; check generator CPU, competitor flows and the link rows below |
+| RTT and jitter (iperf3 or ping; ms; same statistic) | 20% or more **above** baseline, only against a baseline of the same statistic | Loaded repeats | Same. Do not compare avg with max |
+| UDP loss (iperf3 summary: lost ÷ total datagrams; %) | 1% or more | One completed measurement | **Illustrative.** Review the offered rate and the link. If the owner agrees to zero loss, any loss fails |
+| TCP retransmits (sender Retr; host `node_netstat_Tcp_RetransSegs` rate) | No universal count | Record the change over the interval, or the rate, not the lifetime counter | A rise with a goodput drop supports congestion. The host series counts every flow on the node, not one VM |
+| NIC utilisation, **per direction** (*NIC throughput* ÷ *NIC rate*; node device; %) | 80% or more | 5 minutes, only if the physical speed is known and above 0 | Judge RX and TX separately; do not add them, even on full duplex. A bond or VLAN is not a physical speed: if unknown, **N/A** |
+| Drops and errors (*Drops*, *Errors*; node device; per second) | Any new increase above 0 | Whole review window, with its trend | Record when it started; check the cable, switch port or MTU with the network owner |
+| Migration, restart or node event | Any occurrence | Any time | The run is invalid. Stop the offered load and hand over to the administrator |
+
+NIC utilisation (frame overhead means it differs from goodput; replace `transmit` with
+`receive` for the other direction, and never add the two):
+
+~~~promql
+100 * rate(node_network_transmit_bytes_total{instance="INSTANCE",device="DEV"}[1m])
+/ (node_network_speed_bytes{instance="INSTANCE",device="DEV"} > 0)
+~~~
+
+Worked example: baseline 900 Mbit/s receiver goodput, loaded 810 Mbit/s is a 10% drop
+(review). Baseline RTT 0.50 ms, loaded 0.60 ms is a 20% rise (review). Run no extra generic
+network tests to fill these rows.
+
 <a id="storage"></a>
 
 ## 9. Optional: storage over the network (fio)
