@@ -77,6 +77,16 @@ TARGET is the healthy destination we check ahead of time. The scheduler may
 pick another approved healthy host with the same storage access and capacity;
 record the actual destination afterwards. Do not pin the VM to SOURCE.
 
+**Example: three control-plane nodes and three workers.** Use one existing worker
+as SOURCE during an approved maintenance window. Keep the other two workers and
+all three control-plane nodes online. Check one of the remaining workers as
+TARGET. Before A1, move any workloads that cannot tolerate the reboot off SOURCE
+and confirm the remaining workers can carry the load with SOURCE offline.
+Check that an eligible destination has enough CPU and memory for the test VM
+and can access its shared storage. Stop before labeling SOURCE if you cannot
+safely take it offline or the remaining workers lack capacity. The cordon in
+C2 leaves workloads already on SOURCE in place.
+
 **A1. Check for overlap and controller placement.** Confirm no other
 NodeHealthCheck, MachineHealthCheck or remediation can act on SOURCE or TARGET,
 and that the NHC and FAR controller pods run on nodes **other than SOURCE**.
@@ -103,8 +113,8 @@ oc get nodes -l host-recovery-lab.example.com/source=case02 -o name   # exactly 
 **A3. Choose the VM.** Every later check, watch and cleanup uses only this one
 VM. The operator project `OPNS` is separate. Decide first:
 
-*Option 1: use an existing VM.* Use it only if **all** of these are already
-true, and leave it unchanged:
+*Option 1: use an existing VM approved for the interruption.* Use it only if
+**all** of these are already true, and leave it unchanged:
 
 - It is Running on SOURCE.
 - Every persistent (PVC) disk is **vxflexos / Block / ReadWriteMany**, so another
@@ -142,7 +152,13 @@ any item fails, do not edit the VM; pick another or use Option 2. Commands:
    Never set it for an existing VM.
 6. **Start it.** The example is Stopped on purpose (run strategy **Halted**).
    **Actions → Control → Start** changes the strategy to **Always**.
-   **Expected:** the VM reaches **Running**.
+   **Expected:** the VM reaches **Running on SOURCE**. The example prefers
+   SOURCE in scheduling, so check the actual node on the VM's **Overview**.
+   Verify the root disk claim is Bound with storage class `vxflexos`, volume
+   mode Block, and access mode ReadWriteMany, and that TARGET can access it.
+   The rehearsal used 4.22. Verify this storage configuration on the client
+   4.21 cluster. If the VM lands on another node or storage is unavailable,
+   stop before activating the health check.
 
 **A4. Create the BMC Secret (SOURCE only).** Private values, never in the
 repository. The FAR image must already trust the BMC's certificate; that is a

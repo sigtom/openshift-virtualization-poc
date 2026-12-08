@@ -104,6 +104,12 @@ Confirm FAR `agent`, `remediationStrategy`, `retrycount`, `retryinterval`,
 
 ### Overlap and controller checks
 
+For an existing workload cluster, use the approved maintenance window to
+move workloads that cannot tolerate a reboot off SOURCE before labeling it.
+Verify that everything left can be interrupted and that the remaining
+workers can carry the load with SOURCE offline. Check available CPU and
+memory for the test VM on TARGET and verify its shared storage access.
+
 Read full selectors. Change nothing that exists.
 
 ~~~sh
@@ -159,17 +165,29 @@ the strategy should now read `Always`.
 
 ### Private directory and CA
 
-Do the credential steps in this order, in **one terminal**: Private directory and
-CA, BMC mapping, Fencing Secret, BMC certificate trust. `PRIV` exists only in the
-shell that ran the first step. If a later block says the private folder is
-missing, return here; it has not touched any credential.
+Run these steps in the same **Bash session on your Linux administration
+workstation**, in this order: Private directory and CA, BMC mapping, Fencing
+Secret, BMC certificate trust. `PRIV` exists only in the shell that set it.
+If a later block says the private folder is missing, return here.
 
-Outside the checkout and not shared. Copy the BMC CA bundle (PEM) there.
+Save the approved CA bundle for the SOURCE worker's BMC as a PEM file on your
+workstation. For a CA-signed BMC certificate, use the issuing CA bundle.
+`mktemp -d` creates the private destination directory. Keep it outside the
+checkout. The first path in the copy command is the existing PEM file. For
+example, if you saved it in `Downloads`, run:
 
 ~~~sh
-umask 077; PRIV=$(mktemp -d)
-cp /PRIVATE/PATH/TO/APPROVED-BMC-CA.pem "$PRIV/bmc-ca.pem"
+umask 077
+PRIV=$(mktemp -d) &&
+  cp "$HOME/Downloads/approved-bmc-ca.pem" "$PRIV/bmc-ca.pem"
 ~~~
+
+Use the actual file path if you saved it elsewhere. There is no need to create
+`/PRIVATE/PATH/TO/APPROVED-BMC-CA.pem`. It is a placeholder for the existing
+PEM. The local copy is used by the BMC mapping check below.
+The fencing operator's trust is checked separately under
+[BMC certificate trust](#bmc-certificate-trust). Stop if that check reports a
+TLS error.
 
 ### BMC mapping
 
