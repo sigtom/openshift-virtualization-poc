@@ -12,6 +12,7 @@ Hands-on tests for VMware/vCenter teams learning OpenShift Virtualization.
 | 04 — Network oversubscription (**client validation pending**) | **[Run the test](test-cases/04-network-oversubscription/RUNBOOK.md)** | [Prepare](test-cases/04-network-oversubscription/ADMIN-GUIDE.md#prepare) |
 | 05 — Storage IOPS (**client validation pending**; Dell layer **deferred**) | **[Run the test](test-cases/05-storage-iops/RUNBOOK.md)** | [Prepare](test-cases/05-storage-iops/ADMIN-GUIDE.md#prepare) |
 | 06 — Add a spare physical worker with CIM (**rehearsed on 4.22**; manual expansion, not autoscaling) | **[Run the test](test-cases/06-cim-worker-expansion/RUNBOOK.md)** | [Prepare](test-cases/06-cim-worker-expansion/ADMIN-GUIDE.md#prepare) |
+| 07 — Load-aware automatic live migration (**documentation reviewed, not rehearsed**) | **[Run the test](test-cases/07-load-leveling/RUNBOOK.md)** | [Prepare](test-cases/07-load-leveling/ADMIN-GUIDE.md#prepare) |
 | 35 — HTPasswd login | **[Run the test](test-cases/35-htpasswd-provider/RUNBOOK.md)** | [Prepare](test-cases/35-htpasswd-provider/ADMIN-GUIDE.md#prepare) |
 
 Case 01 covers approved-host placement, VM separation, an impossible rule, a
@@ -37,6 +38,13 @@ and node swap. Follow the linked memory-density procedure before running it.
 Case 05 measures IOPS, latency and throughput using an existing VM and its existing
 workload, or an optional bounded read-only fio workload. PowerFlex measurements are
 recorded separately and need an existing Dell installation; that procedure is deferred.
+
+Case 07 adds bounded CPU load on one worker with Case 03's guest helpers and
+checks whether the descheduler's virtualization profile live-migrates one
+approved VM away by itself. It needs PSI already enabled on every worker and
+changes the shared descheduler settings only for a short, restored window. A
+move is not guaranteed; no move within the bounded window is recorded as not
+demonstrated.
 
 Case 35 adds a local HTPasswd login, makes it a cluster administrator, changes its
 password and removes the test access, in one walkthrough.
@@ -84,6 +92,9 @@ storage.
   pod were exercised with a 4.21 hub. After the **latest** run, cleanup was held for
   review; an earlier rehearsal removed its check workload. It starts from an existing
   CIM setup and a spare approved server; it does not show autoscaling.
+- **Case 07:** documentation reviewed, not rehearsed; no screenshots and no
+  cluster dry-run yet. PSI readiness, the `dev*` settings and the move itself
+  remain unverified.
 - **Case 35:** provider setup, first login, native password update, cluster-admin access,
   new-password login, old-password refusal and scoped cleanup were exercised with a
   temporary test account. Reusing an existing provider remains unverified.

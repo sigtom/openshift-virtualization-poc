@@ -1,0 +1,627 @@
+# Administrator guide: load-aware automatic live migration
+
+> **Documentation reviewed, not rehearsed.** Target: OpenShift 4.21. Check the
+> installed operator schema and conditions before the session. No screenshots.
+
+Use this guide before the session and at the marked checkpoints in the
+[walkthrough](RUNBOOK.md). Participants do not need these commands.
+
+| When | What to do |
+| --- | --- |
+| Before the session | [Session values](#session), [approvals](#approvals), [preflight](#preflight), [choose and prepare VMs](#vms) |
+| Before walkthrough step 3 | [Snapshot and Predictive settings](#predictive) |
+| Walkthrough step 4 | [Predictive candidate check](#candidate) |
+| Walkthrough step 5 | [Fresh isolation and Automatic](#activate) |
+| As soon as a migration starts | [Back to Predictive](#back) |
+| After the session | [Restore](#restore) and [cleanup](#cleanup) |
+
+**Boundaries:** no MachineConfig, PSI, reboot, swap or memory-density changes.
+Never `oc apply`/`oc replace` the whole KubeDescheduler. Stop on any failed
+check; do not work around it. Commands use `oc`, `jq` and standard Linux tools
+from a jump host, run from `test-cases/07-load-leveling` in Bash.
+
+<a id="prepare"></a>
+
+## Preparation checklist
+
+- [ ] Written approvals from section 1, including the soft-taint effect.
+- [ ] Preflight (section 2) passed, including PSI on every worker.
+- [ ] Movable VM prepared and restarted **before** the session (section 3).
+- [ ] Competitors on the source worker with Case 03 helpers (section 3.3).
+- [ ] Snapshot taken; Predictive settings verified (section 4).
+- [ ] Results sheet prepared with VM names, workers and planned load.
+
+<a id="session"></a>
+
+## 0. Session values
+
+```sh
+export DS_NS=openshift-kube-descheduler-operator
+export PC=load-leveling-evictable
+export THRESHOLD=-999999999
+# Replace with the approved values:
+export MOVABLE_NS='REPLACE_PROJECT' MOVABLE_VM='REPLACE_VM'
+export TARGET='REPLACE_AGREED_DESTINATION_WORKER'
+export LL_EVIDENCE="$HOME/load-leveling-evidence-$(date +%Y%m%d-%H%M%S)"   # private, never in Git
+mkdir -p "$LL_EVIDENCE"
+case "$MOVABLE_NS/$MOVABLE_VM/$TARGET" in
+  *REPLACE*|virt-scheduling-lab/*|*/placement-01/*) echo "STOP: set the Case 07 movable VM, not a placeholder or a Case 01 VM" ;;
+  *) echo "values set" ;;
+esac
+```
+
+`SOURCE` is set in section 3.2, from where the movable VM actually runs.
+Keep this terminal open; later sections reuse its variables.
+
+<a id="approvals"></a>
+
+## 1. Approvals first
+
+Record each approval with name and time on the results sheet. Without all of
+them, the test is **Blocked**.
+
+- **Descheduler owner:** five spec fields change for the window and are then
+  restored. Any GitOps or other writer is paused (section 4.1).
+- **Cluster owner, soft taints:** `devEnableSoftTainter` adds soft scheduling
+  hints to nodes it sees as busy. They affect scheduling of **every new pod in
+  the cluster**, not only the test. Namespace and priority cannot limit this.
+  The owner accepts this for the window, or the test stops here.
+- **VM owner:** the movable VM is stopped, changed and started once before the
+  test (restart), and changed back afterwards (second restart).
+- **Load:** the competitor VMs, load type and duration are fixed in advance.
+  No extra load is added during the session.
+- **Destination:** the scheduler may pick **any** eligible worker, not only the
+  agreed `TARGET`. Record where the VM actually lands.
+
+<a id="preflight"></a>
+
+## 2. Read-only preflight
+
+### 2.1 Versions, operators and schema
+
+Console: **Administration → Cluster Settings** (version); **Operators →
+Installed Operators** (or **Ecosystem → Installed Operators**): OpenShift
+Virtualization and Kube Descheduler Operator show **Succeeded**.
+
+```sh
+oc get clusterversion version -o jsonpath='{.status.desired.version}{"\n"}'
+oc get csv -n openshift-cnv
+oc get csv -n "$DS_NS"
+oc get hco -n openshift-cnv kubevirt-hyperconverged \
+  -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
+S='.spec.versions[] | select(.name=="v1").schema.openAPIV3Schema.properties.spec.properties'
+oc get crd kubedeschedulers.operator.openshift.io -o json | jq -r "$S.profiles.items.enum[]"
+oc get crd kubedeschedulers.operator.openshift.io -o json \
+  | jq "$S.profileCustomizations.properties | {devActualUtilizationProfile, devDeviationThresholds, devEnableSoftTainter, thresholdPriority}"
+for f in mode deschedulingIntervalSeconds evictionLimits profileCustomizations.thresholdPriority \
+         profileCustomizations.devActualUtilizationProfile profileCustomizations.devDeviationThresholds \
+         profileCustomizations.devEnableSoftTainter; do
+  oc explain "kubedescheduler.spec.$f" --api-version=operator.openshift.io/v1 >/dev/null && echo "ok $f" || echo "MISSING $f"
+done
+```
+
+Expected: both CSVs `Succeeded`; HCO `Available=True`, `Degraded=False`,
+`Progressing=False`; the profile list contains `KubeVirtRelieveAndMigrate`;
+each `dev*` field and `thresholdPriority` exists, and where the schema lists
+allowed values they include `PrometheusCPUCombined` and `AsymmetricLow`; every
+line says `ok`. A missing field is a **stop**: do not use another profile, an
+older fallback, or an unknown field.
+
+### 2.2 PSI on every worker
+
+The profile needs PSI on **all** worker nodes. This test only reads the state.
+
+```sh
+oc get nodes -l node-role.kubernetes.io/worker -o name | tee "$LL_EVIDENCE/workers.txt"
+oc get nodes -l node-role.kubernetes.io/worker,node-role.kubernetes.io/control-plane -o name
+oc get nodes -l node-role.kubernetes.io/worker,node-role.kubernetes.io/master -o name
+for n in $(oc get nodes -l node-role.kubernetes.io/worker -o jsonpath='{.items[*].metadata.name}'); do
+  mc=$(oc get node "$n" -o jsonpath='{.metadata.annotations.machineconfiguration\.openshift\.io/currentConfig}')
+  printf '%s %s %s\n' "$n" "$mc" "$(oc get mc "$mc" -o jsonpath='{.spec.kernelArguments}')"
+done | tee "$LL_EVIDENCE/psi-kernel-args.txt"
+```
+
+Expected: the two control-plane queries return nothing; every worker line
+shows `psi=1`. If a node is both worker and control plane, stop and ask the
+platform owner; do not assume anything about control-plane PSI. If a worker
+lacks the argument, the test is **Blocked**. The final check is the operator
+condition after section 4.3: no `can only be used when PSI metrics are
+enabled` message.
+
+### 2.3 Nodes, storage and migration settings
+
+Console: **Compute → Nodes**: workers **Ready**.
+
+```sh
+oc get nodes -l node-role.kubernetes.io/worker -L kubevirt.io/schedulable
+oc get nodes -l node-role.kubernetes.io/worker -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
+oc get kubevirt -n openshift-cnv -o jsonpath='{.items[0].spec.configuration.migrations}{"\n"}{.items[0].spec.configuration.evictionStrategy}{"\n"}'
+oc get vmim -A
+```
+
+Expected: at least two Ready, schedulable workers with headroom for the
+movable VM; migration limits not explicitly `0`; record the cluster default
+eviction strategy; no migration in progress anywhere. Record existing
+`PreferNoSchedule` taints in section 4.2.
+
+### 2.4 Isolation check (repeat before Automatic)
+
+`LowNodeUtilization` ignores namespaces, so **priority is the boundary**. Run
+this block now, and again in section 6:
+
+```sh
+oc get pods -A -o json > "$LL_EVIDENCE/pods-all.json" && echo "pod list complete" || echo "INCOMPLETE - stop"
+jq -r --arg ns "$MOVABLE_NS" --arg vm "$MOVABLE_VM" --arg pc "$PC" --argjson t "$THRESHOLD" '
+  .items[]
+  | ((.metadata.namespace == $ns) and ((.metadata.labels // {})["vm.kubevirt.io/name"] == $vm)) as $movable
+  | ((.metadata.annotations // {}) | has("descheduler.alpha.kubernetes.io/evict")) as $force
+  | select( $force
+            or ($movable and (.spec.priority != -1000000000 or .spec.priorityClassName != $pc))
+            or ((($movable) | not) and (.spec.priority == null or .spec.priority < $t or .spec.priorityClassName == $pc)) )
+  | "\(.metadata.namespace)/\(.metadata.name) priority=\(.spec.priority) class=\(.spec.priorityClassName // "-") force=\($force)"
+' "$LL_EVIDENCE/pods-all.json" | tee "$LL_EVIDENCE/isolation-violations.txt"
+oc get priorityclass -o json | jq -r --arg pc "$PC" --argjson t "$THRESHOLD" '
+  .items[] | select((.value < $t and .metadata.name != $pc) or (.globalDefault == true and .value < $t))
+  | "FOREIGN LOW CLASS \(.metadata.name) value=\(.value) globalDefault=\(.globalDefault)"'
+```
+
+Expected: `pod list complete`; both outputs **empty**. Before section 3.2 the
+movable VM is stopped, so it has no pod; that is fine. A missing priority is not
+zero: it is a stop. Any other class below the threshold (for example a class
+left by Case 01) is a stop, even if unused. The owner agrees that no new pod
+outside the test uses `$PC` or the force-evict annotation during the window.
+Never add the force-evict annotation to the movable VM: it bypasses this guard.
+
+### 2.5 Permissions
+
+```sh
+oc auth can-i list pods -A
+oc auth can-i create priorityclasses.scheduling.k8s.io
+oc auth can-i patch kubedeschedulers.operator.openshift.io -n "$DS_NS"
+oc auth can-i get pods --subresource=log -n "$DS_NS"
+oc auth can-i patch virtualmachines.kubevirt.io -n "$MOVABLE_NS"
+oc auth can-i create pods --subresource=exec -n openshift-monitoring
+```
+
+Expected: `yes` for all. Otherwise have an authorized administrator run the steps.
+
+<a id="vms"></a>
+
+## 3. Choose and prepare the VMs
+
+### 3.1 Movable VM checklist (all must be yes)
+
+| Check | How |
+| --- | --- |
+| Owner accepts two restarts and the test window | Written |
+| Linux guest with a working serial console | VM **Console → Serial console** |
+| Disks are RWX and the VM is live-migratable | VMI condition `LiveMigratable=True` when running |
+| Effective eviction strategy `LiveMigrate` (VM field, else cluster default from 2.3) | `oc get vm "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.spec.template.spec.evictionStrategy}'` |
+| Reused VM is Running with run strategy `Always` | VM **Overview** and `oc get vm "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.spec.runStrategy}'` |
+| No `priorityClassName` today | `oc get vm "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.spec.template.spec.priorityClassName}'` prints nothing |
+| Placement rules allow at least one other worker | Read `spec.template.spec.affinity` and `nodeSelector`; they must not pin one node |
+| Small, non-critical, disposable | Owner confirms |
+
+**Do not reuse Case 03 fixtures unchanged as the movable VM.** Those VMs are
+hard-pinned to one labelled worker and cannot move. They work well as
+**competitors**. Case 01's `placement-01` and project `virt-scheduling-lab`
+must not be used either.
+
+If no existing VM passes, create a small new Linux VM in an approved project
+(console **Virtualization → Catalog**), disk on **vxflexos / Block /
+ReadWriteMany**, and treat it as the movable VM. Check its storage as in
+[Case 01 storage preflight](../01-scheduling-and-migration/ADMIN-GUIDE.md#13-shared-block-storage).
+
+### 3.2 Configure while stopped, then start
+
+The priority class cannot be set on a running pod. It is set in the VM
+template while the VM is **Stopped**, and the restart happens **before** any
+observation.
+
+1. Create the reserved class (must be new):
+   ```sh
+   oc get priorityclass "$PC"        # Expected: NotFound
+   oc create -f priorityclass/load-leveling-evictable.yaml
+   oc get priorityclass "$PC" -o jsonpath='{.metadata.uid}{"\n"}' | tee "$LL_EVIDENCE/priorityclass-uid.txt"
+   ```
+2. Record whether this is a reused VM or a new test VM on the sheet. For a
+   reused VM, confirm it is Running with run strategy `Always`.
+   Stop the VM (console: VM **Actions → Control → Stop**), wait for
+   **Stopped**, and save its definition:
+   ```sh
+   oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS"     # Expected: NotFound
+   oc get vm "$MOVABLE_VM" -n "$MOVABLE_NS" -o json > "$LL_EVIDENCE/movable-vm-before.json"
+   ```
+3. Add only the class, guarded by the saved version. Server dry-run first:
+   ```sh
+   RV=$(jq -r .metadata.resourceVersion "$LL_EVIDENCE/movable-vm-before.json")
+   jq -n --arg rv "$RV" --arg pc "$PC" '[
+     {op:"test", path:"/metadata/resourceVersion", value:$rv},
+     {op:"add",  path:"/spec/template/spec/priorityClassName", value:$pc}]' > "$LL_EVIDENCE/vm-pc.patch.json"
+   oc patch vm "$MOVABLE_VM" -n "$MOVABLE_NS" --type=json --patch-file="$LL_EVIDENCE/vm-pc.patch.json" \
+     --dry-run=server -o jsonpath='{.spec.template.spec.priorityClassName}{"\n"}'
+   oc patch vm "$MOVABLE_VM" -n "$MOVABLE_NS" --type=json --patch-file="$LL_EVIDENCE/vm-pc.patch.json"
+   ```
+   Console alternative: VM **YAML**, add `priorityClassName: load-leveling-evictable`
+   under `spec.template.spec`, **Save**.
+
+4. Start the VM (**Actions → Control → Start**) and wait for the guest to boot.
+5. Record the source worker and check the pod:
+   ```sh
+   export SOURCE=$(oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.status.nodeName}')
+   echo "SOURCE=$SOURCE TARGET=$TARGET"
+   oc get pods -n "$MOVABLE_NS" -l vm.kubevirt.io/name="$MOVABLE_VM" \
+     -o custom-columns=NAME:.metadata.name,PRIORITY:.spec.priority,CLASS:.spec.priorityClassName,NODE:.spec.nodeName
+   oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}{"\n"}'
+   ```
+   Expected: `SOURCE` is set and differs from `TARGET`; priority
+   `-1000000000`, class `load-leveling-evictable`; `Ready=True`,
+   `LiveMigratable=True`. If the VM started on `TARGET`, agree a different
+   `TARGET` with the owner. Do not steer it with new placement rules.
+
+### 3.3 Competitors on the source worker
+
+Competitors are other VMs **Running on `SOURCE`** that the owner allows to be
+loaded. They must keep their normal priority (not `$PC`) and have no
+force-evict annotation; section 2.4 checks this.
+
+- **Existing VMs (preferred):** list VMs on `SOURCE` with
+  `oc get vmi -A -o wide | awk -v n="$SOURCE" '$0 ~ n'`.
+- **Case 03 fixtures:** prepare them on `SOURCE` using
+  [Case 03 Path B](../03-cpu-memory-oversubscription/ADMIN-GUIDE.md#isolate)
+  (label exactly `SOURCE`). Their hard pinning is fine for competitors.
+
+Tools: copy the helpers from
+[Case 03 guest-tools](../03-cpu-memory-oversubscription/guest-tools/) as
+described in [Case 03, 3.3](../03-cpu-memory-oversubscription/ADMIN-GUIDE.md#path-a).
+`stress-ng` is needed in competitors; `sysbench` in the movable VM only if the
+optional baseline is used.
+
+Plan the load in advance and write it on the sheet: which competitors run
+`poc-load start cpu 900`, and optionally one **other** competitor running
+`poc-load start mem 900 20` (one load per guest). The memory load rewrites
+memory and also keeps one vCPU busy, so it adds CPU too. It is **not** a
+memory-based policy test and not host memory overcommit. There is no fixed
+amount of load that is known to trigger a move.
+
+<a id="predictive"></a>
+
+## 4. Snapshot and Predictive settings
+
+### 4.1 Owner and other writers
+
+```sh
+oc get kubedescheduler cluster -n "$DS_NS" --show-managed-fields \
+  -o jsonpath='{range .metadata.managedFields[*]}{.manager}{" "}{.operation}{" "}{.time}{"\n"}{end}'
+```
+
+If GitOps or another team can write it, agree a pause. Never delete or
+re-create an existing object.
+
+### 4.2 Snapshot
+
+```sh
+F='.spec | {mode, deschedulingIntervalSeconds, profiles, profileCustomizations, evictionLimits}'
+oc get kubedescheduler cluster -n "$DS_NS" -o json > "$LL_EVIDENCE/kubedescheduler-snapshot.json"
+jq "$F" "$LL_EVIDENCE/kubedescheduler-snapshot.json"
+jq '.spec | keys' "$LL_EVIDENCE/kubedescheduler-snapshot.json"     # shows which fields were absent
+RV0=$(jq -r .metadata.resourceVersion "$LL_EVIDENCE/kubedescheduler-snapshot.json")
+oc get nodes -o json | jq -r '.items[] | .metadata.name as $n | (.spec.taints // [])[]
+  | select(.effect=="PreferNoSchedule") | "\($n) \(.key)=\(.value // "") \(.effect)"' \
+  | sort > "$LL_EVIDENCE/soft-taints-before.txt"
+```
+
+Console: **Installed Operators → Kube Descheduler Operator → Kube
+Descheduler → cluster → YAML → Download**. Keep it private.
+
+If the object is **NotFound**, stop. Have the operator owner finish the
+normal descheduler setup before this test. Do not continue with an empty snapshot.
+
+### 4.3 Apply Predictive settings
+
+```sh
+jq --arg rv "$RV0" '.[0].value = $rv' descheduler/07a-predictive.patch.json > "$LL_EVIDENCE/07a.json"
+oc patch kubedescheduler cluster -n "$DS_NS" --type=json --patch-file="$LL_EVIDENCE/07a.json" \
+  --dry-run=server -o json | jq "$F"
+oc patch kubedescheduler cluster -n "$DS_NS" --type=json --patch-file="$LL_EVIDENCE/07a.json"
+jq '[.[] | select(.op=="add") | {key: (.path | ltrimstr("/spec/")), value: .value}] | from_entries' \
+  descheduler/07a-predictive.patch.json > "$LL_EVIDENCE/expected-fields.json"
+diff <(jq -S . "$LL_EVIDENCE/expected-fields.json") \
+     <(oc get kubedescheduler cluster -n "$DS_NS" -o json | jq -S "$F")   # expect no output
+```
+
+The dry run must show exactly the five values, with nothing removed. If the
+`test` fails, someone changed the object: stop, find out who, take a fresh
+snapshot. If the final `diff` shows extra server-added values, stop: 07b's
+guards would not match and must not be edited.
+
+Console alternative: in the `cluster` YAML set only these fields, **Save**,
+then **Reload** and read them again:
+
+```yaml
+spec:
+  mode: Predictive
+  deschedulingIntervalSeconds: 30
+  profiles: [KubeVirtRelieveAndMigrate]
+  profileCustomizations:
+    devActualUtilizationProfile: PrometheusCPUCombined
+    devDeviationThresholds: AsymmetricLow
+    devEnableSoftTainter: true
+    thresholdPriority: -999999999
+  evictionLimits: {node: 1, total: 1}
+```
+
+### 4.4 Verify what the operator generated
+
+```sh
+oc get kubedescheduler cluster -n "$DS_NS" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason} {.message}{"\n"}{end}'
+oc get hco -n openshift-cnv kubevirt-hyperconverged \
+  -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
+oc rollout status deploy/descheduler -n "$DS_NS" --timeout=180s
+oc get deploy descheduler -n "$DS_NS" -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}' | tee "$LL_EVIDENCE/args-predictive.txt"
+oc get configmap cluster -n "$DS_NS" -o jsonpath='{.data.policy\.yaml}' > "$LL_EVIDENCE/policy-predictive.yaml"
+grep -c 'name: DefaultEvictor' "$LL_EVIDENCE/policy-predictive.yaml"
+grep -c 'priorityThreshold' "$LL_EVIDENCE/policy-predictive.yaml"
+grep -n -E 'LowNodeUtilization|Deviation|thresholds|targetThresholds|prometheus|query|maxNoOfPodsToEvict|-999999999' "$LL_EVIDENCE/policy-predictive.yaml"
+oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
+  promtool query instant http://localhost:9090 kubevirt_hco_misconfigured_descheduler
+```
+
+Expected, stop if any fails:
+
+- no `Degraded=True`; no PSI error message; HCO `Available=True`,
+  `Degraded=False`, `Progressing=False`; rollout complete;
+- args contain `--dry-run=true` and `--descheduling-interval=30s`, and the
+  `EvictionsInBackground=true` feature gate;
+- the `priorityThreshold` count equals the `DefaultEvictor` count, value
+  `-999999999`;
+- `LowNodeUtilization` present with deviation thresholds and a Prometheus
+  query; limits 1 per node and 1 total. Copy the threshold values and the
+  query text onto the sheet;
+- HCO metric `0`.
+
+Record the metric per node with the query copied from the policy (read-only):
+
+```sh
+Q='PASTE_THE_QUERY_FROM_policy-predictive.yaml'
+oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
+  promtool query instant http://localhost:9090 "$Q" | tee "$LL_EVIDENCE/metric-before-load.txt"
+```
+
+Soft taints may appear from now on, even in Predictive mode. Compare with the
+snapshot:
+
+```sh
+oc get nodes -o json | jq -r '.items[] | .metadata.name as $n | (.spec.taints // [])[]
+  | select(.effect=="PreferNoSchedule") | "\($n) \(.key)=\(.value // "") \(.effect)"' \
+  | sort | diff "$LL_EVIDENCE/soft-taints-before.txt" -
+```
+
+<a id="candidate"></a>
+
+## 5. Predictive candidate check (walkthrough step 4)
+
+Start when the competitors report `RUNNING` and two minutes have passed.
+Watch for **up to 5 minutes**:
+
+```sh
+oc logs deploy/descheduler -n "$DS_NS" --since=5m | tee "$LL_EVIDENCE/predictive-log.txt" \
+  | grep -i -E 'evict|LowNodeUtilization|overutilized|underutilized'
+grep -i 'evict' "$LL_EVIDENCE/predictive-log.txt" | grep -o -E 'pod="[^"]+"' | sort | uniq -c
+oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
+  promtool query instant http://localhost:9090 "$Q" | tee "$LL_EVIDENCE/metric-loaded.txt"
+```
+
+Console: **Workloads → Pods**, project `openshift-kube-descheduler-operator`,
+pod `descheduler-…` → **Logs**.
+
+Continue to Automatic only if **all** hold:
+
+- a recent dry-run eviction names the movable VM's current `virt-launcher-…`
+  pod, under `LowNodeUtilization`, with `SOURCE` reported as over-utilized;
+- **no other pod** is named as a candidate (log wording can vary by version;
+  read the lines, not only the count);
+- `TARGET` (or another eligible worker) is reported under-utilized;
+- the VM is still on `SOURCE` and no migration exists for it.
+
+No candidate within 5 minutes: run `poc-load stop` in the competitors, record
+**Not demonstrated** with the metric values, and go to [restore](#restore). Do
+not add load beyond the plan.
+
+<a id="activate"></a>
+
+## 6. Fresh isolation and Automatic (walkthrough step 5)
+
+Immediately before:
+
+1. Repeat the whole **2.4** block. Both outputs must be empty.
+2. Check the reserved class and the movable pod:
+   ```sh
+   oc get priorityclass "$PC" -o json | jq -e '.value == -1000000000 and .globalDefault != true and .preemptionPolicy == "Never"'
+   test "$(oc get priorityclass "$PC" -o jsonpath='{.metadata.uid}')" = "$(cat "$LL_EVIDENCE/priorityclass-uid.txt")" && echo "class identity ok"
+   oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.status.nodeName}{" "}{range .status.conditions[*]}{.type}={.status} {end}{"\n"}'
+   oc get node "$TARGET" -o jsonpath='{range .status.conditions[?(@.type=="Ready")]}{.status}{end} unschedulable={.spec.unschedulable}{"\n"}'
+   oc get vmim -n "$MOVABLE_NS"
+   ```
+   Also check the selected launcher pods belong to this running instance:
+   ```sh
+   VMI_UID=$(oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}')
+   oc get pods -n "$MOVABLE_NS" -l vm.kubevirt.io/name="$MOVABLE_VM" -o json \
+     | jq -e --arg uid "$VMI_UID" '(.items | length) == 1 and
+         all(.items[]; any(.metadata.ownerReferences[]?; .kind == "VirtualMachineInstance" and .uid == $uid))'
+   ```
+   Expected: `true`; `class identity ok`; ownership `true`; VM on `SOURCE` with
+   `LiveMigratable=True`; `TARGET` `True` and not unschedulable; no running
+   migration.
+3. The Predictive candidate from section 5 is from the **last few minutes**
+   and still names the movable VM only.
+
+Activate (read the version on the line before; never reuse an old value):
+
+```sh
+oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}{"\n"}' > "$LL_EVIDENCE/vmi-before.uid"
+oc get vmim -n "$MOVABLE_NS" -o json > "$LL_EVIDENCE/migrations-before.json"
+RV1=$(oc get kubedescheduler cluster -n "$DS_NS" -o jsonpath='{.metadata.resourceVersion}')
+jq --arg rv "$RV1" '.[0].value = $rv' descheduler/07b-automatic.patch.json > "$LL_EVIDENCE/07b.json"
+date -u +%FT%TZ | tee "$LL_EVIDENCE/automatic-start.txt"
+oc patch kubedescheduler cluster -n "$DS_NS" --type=json --patch-file="$LL_EVIDENCE/07b.json"
+oc rollout status deploy/descheduler -n "$DS_NS" --timeout=180s
+oc get deploy descheduler -n "$DS_NS" -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'
+oc get pods -n "$DS_NS" -o wide
+```
+
+07b applies only if the version and all five fields are exactly the test
+values. If it fails, nothing changed; re-read and compare. Do not edit guards.
+Expected: args **without** `--dry-run=true`; a new, Ready descheduler pod.
+
+Open three terminals with the same session values:
+
+```sh
+# Terminal 1 - log of the CURRENT pod (returning to Predictive replaces it)
+oc logs -f deploy/descheduler -n "$DS_NS" | tee "$LL_EVIDENCE/automatic-log.txt" \
+  | grep -i -E 'evict|LowNodeUtilization'
+# Terminal 2
+oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o wide -w
+# Terminal 3
+oc get vmim -n "$MOVABLE_NS" -w
+```
+
+Expected: the log names the movable launcher pod under `LowNodeUtilization`.
+With background evictions it may report `evictionRequests=1` and
+`evictedPods=0`; that is normal. A cluster-created migration (normally named
+`kubevirt-evacuation-…`) appears.
+
+<a id="back"></a>
+
+## 7. Back to Predictive
+
+**As soon as the migration appears** (any phase), return to Predictive.
+New evictions stop once the operator applies the change. Requests already
+submitted and migrations in flight can still finish.
+
+```sh
+oc patch kubedescheduler cluster -n "$DS_NS" --type=json --patch-file=descheduler/07c-back-to-predictive.patch.json
+oc rollout status deploy/descheduler -n "$DS_NS" --timeout=180s
+oc get deploy descheduler -n "$DS_NS" -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'   # --dry-run=true again
+```
+
+**Timeout or anything unexpected** (no migration 5 minutes after the new pod
+is Ready, another pod named, a failed migration): apply 07c at once, stop the
+load, record **Not demonstrated** or **Fail** with evidence. The interval is
+not a deadline: cooldowns, filters and blockers can delay a move. No node
+drain, pod delete, or manual migration presented as a result.
+
+### 7.1 Proof
+
+```sh
+T0=$(cat "$LL_EVIDENCE/automatic-start.txt")
+oc get vmim -n "$MOVABLE_NS" -o json | jq -r --arg vm "$MOVABLE_VM" --arg t "$T0" \
+  --slurpfile before "$LL_EVIDENCE/migrations-before.json" '.items[]
+  | .metadata.uid as $uid
+  | select(.spec.vmiName == $vm and .metadata.creationTimestamp >= $t)
+  | select(any($before[0].items[]; .metadata.uid == $uid) | not)
+  | "\(.metadata.name) created=\(.metadata.creationTimestamp) phase=\(.status.phase)"'
+test "$(oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}')" = "$(cat "$LL_EVIDENCE/vmi-before.uid")" \
+  && echo "Running-instance ID unchanged" || echo "STOP: running instance changed"
+oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}{" node="}{.status.nodeName}{"\n"}{.status.migrationState.sourceNode}{" -> "}{.status.migrationState.targetNode}{" completed="}{.status.migrationState.completed}{" failed="}{.status.migrationState.failed}{"\n"}'
+oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}{"\n"}'
+```
+
+**Pass** only if all hold: exactly one new migration created after `T0` and
+not by a person; phase `Succeeded`; source is `SOURCE` and target differs; the
+log attributes the eviction to `LowNodeUtilization` for the movable pod only;
+the VMI UID is unchanged; guest `boot_id` unchanged and uptime increased
+(walkthrough step 6); `Ready=True` and `LiveMigratable=True`. Record whether
+the destination was `TARGET` or another worker. Limits 1/1 apply **per
+cycle**, not once for the whole test.
+
+While the planned load is still running, repeat the node-metric query:
+
+```sh
+oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
+  promtool query instant http://localhost:9090 "$Q" | tee "$LL_EVIDENCE/metric-after-move.txt"
+```
+
+Record whether the source/destination metric changed. Moving an idle VM may
+make little difference to the source load. A successful migration proves the
+automatic move; it does not by itself prove better workload performance.
+
+<a id="restore"></a>
+
+## 8. Restore
+
+1. Loads stopped (walkthrough step 7); no migration in progress.
+2. Mode is Predictive (section 7).
+3. Decide the mode **before** restoring (the patch runs once; its guards fail
+   on a second run):
+   ```sh
+   jq -r '.spec.mode // "absent"' "$LL_EVIDENCE/kubedescheduler-snapshot.json"
+   RESTORE_MODE=true    # snapshot mode Predictive or absent
+   # Snapshot mode Automatic: keep RESTORE_MODE=true only with the owner's explicit
+   # approval, because it resumes the previous policy at once. Otherwise set:
+   # RESTORE_MODE=false  (hand over in Predictive; the owner changes mode later)
+   ```
+4. Restore only the touched fields, guarded:
+   ```sh
+   CUR_RV=$(oc get kubedescheduler cluster -n "$DS_NS" -o jsonpath='{.metadata.resourceVersion}')
+   jq --arg rv "$CUR_RV" --argjson restore_mode "$RESTORE_MODE" -f descheduler/07d-restore-touched-fields.jq \
+     "$LL_EVIDENCE/kubedescheduler-snapshot.json" > "$LL_EVIDENCE/restore.patch.json"
+   cat "$LL_EVIDENCE/restore.patch.json"     # review
+   oc patch kubedescheduler cluster -n "$DS_NS" --type=json --patch-file="$LL_EVIDENCE/restore.patch.json" --dry-run=server -o json | jq "$F"
+   oc patch kubedescheduler cluster -n "$DS_NS" --type=json --patch-file="$LL_EVIDENCE/restore.patch.json"
+   diff <(jq -S "$F | del(.mode)" "$LL_EVIDENCE/kubedescheduler-snapshot.json") \
+        <(oc get kubedescheduler cluster -n "$DS_NS" -o json | jq -S "$F | del(.mode)")   # expect no output
+   oc get kubedescheduler cluster -n "$DS_NS" -o jsonpath='mode={.spec.mode}{"\n"}'
+   ```
+   A failed guard means someone else changed the object: nothing is written;
+   stop and review with the owner. Never paste the old full YAML (it contains
+   status and metadata) back over the object. Expected mode: the snapshot
+   value, or `Predictive` when `RESTORE_MODE=false`.
+5. Soft taints, after two intervals:
+   ```sh
+   oc get nodes -o json | jq -r '.items[] | .metadata.name as $n | (.spec.taints // [])[]
+     | select(.effect=="PreferNoSchedule") | "\($n) \(.key)=\(.value // "") \(.effect)"' \
+     | sort | diff "$LL_EVIDENCE/soft-taints-before.txt" -
+   ```
+   Expected: no difference. A test-added soft taint that remains goes to the
+   cluster owner, who decides whether to remove it.
+6. Confirm with the owner that their tool is back in sync.
+
+<a id="cleanup"></a>
+
+## 9. Cleanup
+
+1. Movable VM (second approved restart): stop it, then remove only the added
+   field(s), guarded by the current version:
+   ```sh
+   RV=$(oc get vm "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.resourceVersion}')
+   jq -n --arg rv "$RV" --arg pc "$PC" '[
+     {op:"test",   path:"/metadata/resourceVersion", value:$rv},
+     {op:"test",   path:"/spec/template/spec/priorityClassName", value:$pc},
+     {op:"remove", path:"/spec/template/spec/priorityClassName"}]' > "$LL_EVIDENCE/vm-pc-remove.json"
+   oc patch vm "$MOVABLE_VM" -n "$MOVABLE_NS" --type=json --patch-file="$LL_EVIDENCE/vm-pc-remove.json"
+   ```
+   Start a reused VM again and verify its run strategy is `Always`, as it
+   was before the test. A new VM created for this
+   test can be deleted with its disks instead, with the owner's agreement.
+2. Competitors: `poc-load status` says `NOT running`. Remove copied helpers or
+   Case 03 fixtures as described in [Case 03 cleanup](../03-cpu-memory-oversubscription/ADMIN-GUIDE.md#reset).
+3. PriorityClass, only if no pod uses it and the UID matches:
+   ```sh
+   oc get pods -A -o json | jq -r --arg pc "$PC" '.items[] | select(.spec.priorityClassName == $pc) | "\(.metadata.namespace)/\(.metadata.name)"'   # expect empty
+   test "$(oc get priorityclass "$PC" -o jsonpath='{.metadata.uid}')" = "$(cat "$LL_EVIDENCE/priorityclass-uid.txt")" \
+     && oc delete priorityclass "$PC" || echo "UID MISMATCH - not deleting"
+   ```
+4. Keep `$LL_EVIDENCE` private; it contains names and UIDs.
+
+## 10. Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| Operator Degraded, PSI message | PSI missing on a worker: **Blocked**; do not enable it here |
+| HCO metric `1` or alert | Profile or customizations not accepted by this HCO release |
+| No candidate | Load too small relative to the cluster average, metric still settling, or eviction filters; record **Not demonstrated** |
+| Another pod named | Isolation broken: 07c at once, stop |
+| Launcher rejected: class not found | Section 3.2 step 1 skipped |
+| `LiveMigratable=False` | Non-RWX disk or other blocker; choose another VM |
+| Migration to another eligible worker | Scheduler choice; record the actual destination |
