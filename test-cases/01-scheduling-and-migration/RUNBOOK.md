@@ -131,6 +131,12 @@ the descheduler scenario below. The spread VMs have default priority, which
 excludes them from eviction in this lab. Test 5 demonstrates a change to
 **node affinity**, the rule that controls which workers are eligible.
 
+With **preferred** anti-affinity, the scheduler can place VMs together if
+separation is unavailable. With **required** anti-affinity, a VM stays Pending
+if no eligible worker satisfies the rule. In the [results
+sheet](RESULTS-TEMPLATE.md#customer-observations), record the rule type, the
+expected placement, and what happened.
+
 <details>
 <summary>Optional administrator check for automatic separation</summary>
 
