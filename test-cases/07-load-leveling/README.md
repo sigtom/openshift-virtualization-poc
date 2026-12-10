@@ -1,8 +1,8 @@
 # Test 07: Load-aware automatic live migration
 
-> **Documentation reviewed, not rehearsed.** No part of this procedure has been
-> run on a cluster yet, and there are no screenshots. Target: OpenShift 4.21.
-> Complete the [results sheet](RESULTS-TEMPLATE.md) before calling the test passed.
+> **Live run pending.** Console navigation and the Predictive patch server dry run
+> were checked on OpenShift 4.22. The walkthrough targets 4.21. Record the
+> run in the [results sheet](RESULTS-TEMPLATE.md).
 
 For VMware/vCenter teams asking: *will OpenShift move a VM off a busy host by
 itself, the way DRS does?* Competitor VMs add CPU load on one worker. The
@@ -10,14 +10,14 @@ descheduler's virtualization profile sees that worker as busier than the
 cluster average and asks for one approved test VM to move. OpenShift
 Virtualization answers with a live migration. The guest keeps running.
 
-This covers the load-leveling portion of spreadsheet **TC-02**. Case 01
-covers its placement-rule scenarios.
+Use Case 07 for the load-driven move. [Case 01](../01-scheduling-and-migration/README.md)
+covers placement rules and a live migration you request.
 
 ## Choose your guide
 
 | Your role | Open this |
 | --- | --- |
-| Customer / participant | **[Start the walkthrough](RUNBOOK.md)**: web console first, optional CLI |
+| Participant | **[Start the walkthrough](RUNBOOK.md)** with console paths, matching CLI and expected results |
 | Cluster administrator | [Approvals, isolation, descheduler settings, restore](ADMIN-GUIDE.md#prepare) |
 | Everyone | [Record results](RESULTS-TEMPLATE.md) and [sources](REFERENCES.md) |
 

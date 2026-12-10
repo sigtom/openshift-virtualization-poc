@@ -1,8 +1,8 @@
 # Sources and applicability
 
-> **Documentation reviewed, not rehearsed.** The settings follow the OpenShift
-> 4.21 section listed first. Check the 4.22 page and the installed operator
-> schema for differences before use. Nothing here proves a cluster result.
+> The settings follow the OpenShift 4.21 sources below. The console navigation
+> and Predictive patch dry run were checked on 4.22. Check the operator schema
+> and preflight conditions for your cluster before running the test.
 
 ## Primary sources
 

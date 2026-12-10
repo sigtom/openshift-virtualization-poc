@@ -1,32 +1,66 @@
 # Walkthrough: load-aware automatic live migration
 
-> **Documentation reviewed, not rehearsed.** There are no screenshots yet. Use
-> the names on your [results sheet](RESULTS-TEMPLATE.md).
+> **Live run pending.** Target: OpenShift 4.21. The screenshots are 4.22
+> navigation examples. Black boxes cover lab details. Record your own values
+> on the [results sheet](RESULTS-TEMPLATE.md).
 
 **Goal:** add CPU load on one worker and see OpenShift live-migrate one
-approved VM away from it by itself, without restarting the guest.
+approved VM away from it by itself, without restarting the guest. If you know
+VMware DRS, the idea is familiar. A policy check spots a busy host and can
+start a live migration.
 
-A **node** (or worker) is a physical host. The **movable VM** is the one VM
-allowed to move. **Competitor VMs** share its worker and create the load. The
-administrator prepares everything first and changes the shared descheduler
-settings; you watch and run guest commands.
+Terms for VMware admins:
+
+| Here | Think of it as |
+| --- | --- |
+| **Worker** (node) | An ESXi host that runs VMs |
+| **Descheduler** | A policy-driven placement review that runs on a timer, like a DRS check |
+| **Live migration** | vMotion with the guest still running |
+| **Movable VM** | The one VM allowed to move |
+| **Competitor VMs** | VMs on the same worker that create the load |
+
+The administrator prepares the test and manages the shared descheduler.
+You start the agreed guest load and check what happens to the movable VM.
 
 A move is **not guaranteed**. The descheduler compares a combined CPU use and
 CPU pressure value with the cluster average. If the loaded worker does not
 stand out enough within 5 minutes, the result is **Not demonstrated**. That is
 a valid outcome; do not add extra load.
 
+Every step gives the **web console** path first. The CLI is optional and
+collapsed under *Equivalent CLI*.
+
 ## 1. Open the VMs
 
-1. Open **Virtualization → VirtualMachines** and select the project on your sheet.
-2. Open the **movable VM**. On **Overview**, check **Node** matches the source
-   worker on your sheet.
-3. Open **Console**, choose **Serial console** in the dropdown, click inside
-   and press **Enter**. Log in with the account on your sheet.
+1. Open **Virtualization → VirtualMachines**, stay on the **Virtual machines**
+   tab and select the project on your sheet.
+2. Open the **movable VM**. On **Overview**, check that **Node** matches the
+   source worker on your sheet and the status is **Running**.
+
+   ![VM Overview showing the Node and status fields (navigation example only)](images/05-vm-overview.png)
+
+3. Open **Console**, open the console-type dropdown (it shows **VNC console**)
+   and choose **Serial console**. Click inside and press **Enter**. Log in with
+   the account on your sheet.
+
+   ![Serial console selected in the console dropdown (navigation example only)](images/06-serial-console.png)
+
 4. Open each **competitor VM** in its own browser tab, with its serial console.
    Check that each one shows the **same Node** as the movable VM.
 5. Optional graphs: **Compute → Nodes →** the source worker → **Overview**
    (CPU), and the same for the destination worker.
+
+<details>
+<summary>Equivalent CLI (read-only)</summary>
+
+~~~sh
+export MOVABLE_NS='PROJECT_FROM_SHEET' MOVABLE_VM='MOVABLE_VM_FROM_SHEET'
+oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o wide
+oc get vmi -n "$MOVABLE_NS" -o wide
+virtctl console "$MOVABLE_VM" -n "$MOVABLE_NS"     # press Ctrl+] to leave
+~~~
+
+</details>
 
 If your sheet says the helpers are in `~/poc-bin`, run this **after every
 login** in each guest (the tools come from
@@ -37,12 +71,12 @@ export PATH="$HOME/poc-bin:$PATH"
 command -v poc-load poc-sysbench
 ```
 
-**Expected:** the VMs are Running, consoles work, and the movable VM and the
-competitors share one Node.
+**Expected result:** the VMs show **Running**, the consoles work, and the
+movable VM and the competitors share one Node.
 
 ## 2. Record the movable VM's identity
 
-In the **movable VM** console:
+In the **movable VM** serial console (guest commands, no console equivalent):
 
 ```sh
 cat /proc/sys/kernel/random/boot_id
@@ -59,13 +93,14 @@ measured):
 poc-sysbench cpu 30 120 1
 ```
 
-**Expected:** `Saved:` and a result. Record events per second. This is only a
-before/after comparison; it is not needed to prove the move.
+**Expected result:** `Saved:` and a result. Record events per second. This is
+only a before/after comparison; it is not needed to prove the move.
 
 ## 3. Start the competing load
 
 Wait until the administrator says the **Predictive** settings are ready. Then,
-in **each competitor** your sheet lists for CPU load:
+in the serial console of **each competitor** your sheet lists for CPU load
+(guest commands, no console equivalent):
 
 ```sh
 poc-load start cpu 900
@@ -86,17 +121,30 @@ After two minutes, in each competitor:
 poc-load status
 ```
 
-**Expected:** `Started … load for 900s`, then `RUNNING`. The load stops itself
-after 15 minutes. Run nothing in the movable VM during the load.
+**Expected result:** `Started … load for 900s`, then `RUNNING`. The load stops
+itself after 15 minutes. Run nothing in the movable VM during the load.
 
 ## 4. Watch the proposed move (Predictive)
 
 In **Predictive** mode the descheduler logs proposed moves without evicting
-pods. The configured soft scheduling hints can still affect new pods. The
-administrator shows the log: **Workloads → Pods**, project
-`openshift-kube-descheduler-operator`, pod `descheduler-…` → **Logs**.
+pods, like DRS in manual mode that only recommends. The configured soft
+scheduling hints can still affect new pods.
 
-**Expected:** within 5 minutes, a dry-run line names the movable VM's
+**Web console** (the administrator shows this, or you can read it): **Workloads
+→ Pods**, choose project `openshift-kube-descheduler-operator`, open pod
+`descheduler-…`, then the **Logs** tab.
+
+<details>
+<summary>Equivalent CLI (read-only)</summary>
+
+~~~sh
+oc logs deploy/descheduler -n openshift-kube-descheduler-operator --since=5m \
+  | grep -i -E 'evict|LowNodeUtilization'
+~~~
+
+</details>
+
+**Expected result:** within 5 minutes, a dry-run line names the movable VM's
 `virt-launcher-…` pod, and no other pod. The movable VM's **Node** has not
 changed.
 
@@ -104,47 +152,66 @@ If nothing appears after 5 minutes, go to step 7 and record **Not demonstrated**
 
 ## 5. Let OpenShift move the VM (Automatic)
 
-The administrator repeats the safety checks and switches to **Automatic**.
+**Administrator:** repeats the safety checks and switches to **Automatic**
+with the [guarded CLI steps](ADMIN-GUIDE.md#activate).
 
-Watch the movable VM's **Overview**: status shows **Migrating**, then
-**Running** with a new **Node**. Also open **Virtualization → Overview →
-Migrations** (or **Home → Search →** `VirtualMachineInstanceMigration`). A new
-migration appears and reaches **Succeeded**.
+**You, read-only:** watch the movable VM's **Overview**: status shows
+**Migrating**, then **Running** with a new **Node**.
+
+To see the migration record, open **Virtualization → VirtualMachines →
+Overview**. The **Compute migrations** summary shows status counts; click a
+count to open the **Compute migrations** list, then look for the new migration
+reaching **Succeeded**.
+
+![Compute migrations history with the Status, Source and Target columns](images/07-compute-migrations.png)
+
+This is a historical example. For this test, look for a new record created
+after the administrator switched to **Automatic**.
+
+Fallback if that page differs on your console version: **Home → Search**,
+resource **VirtualMachineInstanceMigration**, with your project selected.
 
 As soon as the migration appears, the administrator switches back to
 **Predictive**. New evictions stop once the operator applies the change;
 requests already submitted can still finish.
 
-Optional CLI, read-only (replace the names from your sheet):
+<details>
+<summary>Equivalent CLI (read-only)</summary>
 
-```sh
+Replace the names from your sheet.
+
+~~~sh
 oc get vmi MOVABLE_VM -n PROJECT -o wide -w
 oc get vmim -n PROJECT -w
-```
+~~~
 
-Do not start a migration yourself; a manual move does not count.
+</details>
+
+**Expected result:** a new migration appears and reaches **Succeeded**. Do not
+start a migration yourself; a manual move does not count.
 
 ## 6. Confirm the guest did not restart
 
-The serial console reconnects after the move. In the movable VM, run the step 2
-commands again.
+The serial console reconnects after the move (press **Enter**). In the movable
+VM, run the step 2 commands again.
 
-**Expected:** the **same** boot ID, and uptime larger by about the elapsed
-time. The VM shows **Running** on a different Node. Write the new Node and the
-migration name on the sheet. Compare the source and destination graphs while
-the planned load is still running. Record whether the load changed; a successful
-move alone does not prove that workload performance improved.
+**Expected result:** the **same** boot ID, and uptime larger by about the
+elapsed time. The VM shows **Running** on a different Node (**Overview →
+Node**). Write the new Node and the migration name on the sheet. Compare the
+source and destination graphs (**Compute → Nodes → worker → Overview**) while
+the planned load is still running. Record whether the load changed; a
+successful move alone does not prove that workload performance improved.
 
 ## 7. Stop the load and finish
 
-In each competitor:
+In each competitor serial console:
 
 ```sh
 poc-load stop
 poc-load status
 ```
 
-**Expected:** `Stopped helper-started processes`, then `NOT running`.
+**Expected result:** `Stopped helper-started processes`, then `NOT running`.
 
 Optional recovery, only if you ran the baseline: wait two minutes, then run
 `poc-sysbench cpu 30 120 1` in the movable VM again and record the result.

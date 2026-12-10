@@ -22,7 +22,8 @@ OCP: ______   Virtualization: ______   Descheduler Operator: ______
 | Check | Result |
 | --- | --- |
 | `KubeVirtRelieveAndMigrate` in the profile list; all `dev*` fields in the schema | |
-| PSI kernel argument on every worker; no worker is also control plane | |
+| PSI confirmed on every worker and visible to the descheduler operator | |
+| Two eligible VM hosts and platform-owner approval for any dual-role hosts | |
 | Server dry-run of the Predictive patch showed exactly the five values | |
 | Operator: no Degraded, no PSI message; HCO Available, not Degraded, not Progressing; HCO descheduler metric 0 | |
 | Generated policy: `--dry-run=true`, interval 30s, background evictions on, `priorityThreshold` -999999999 in every evictor, limits 1/1 | |
