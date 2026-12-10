@@ -68,7 +68,10 @@ storage.
 
 - **Case 01:** preparation and all five console scenarios were exercised with fresh
   VMs on alternate shared storage. New **vxflexos / Block / RWX** disks still need
-  target-cluster checks.
+  target-cluster checks. The [running-VM anti-affinity follow-up](test-cases/01-scheduling-and-migration/RUNNING-ANTI-AFFINITY.md)
+  was rehearsed separately. The live edit reached the VM instance and left the
+  existing launcher rules as they were. After the rule was present on the
+  launcher, the descheduler separated the VMs without a guest restart.
 - **Case 02:** automatic Redfish fencing of one source worker, VM restart on a healthy
   destination and source recovery were exercised. A captured fence-success event came
   before the replacement VM instance was created. After the **latest** run, cleanup was

@@ -474,6 +474,27 @@ For a first-boot check, open **placement-01 → Console**, choose **Serial conso
 
 ![Fresh guest serial console with an unprivileged user](images/prep-23-first-boot-console.png)
 
+<a id="running-anti-affinity-admin"></a>
+
+### Follow-up for an already-running pair
+
+Use the [running VM anti-affinity exercise](RUNNING-ANTI-AFFINITY.md) to check
+where a new rule takes effect, then rehearse automatic correction on the
+disposable pair. For Part B, follow sections [7.1–7.2](#descheduler-prepare)
+and 7.4 below. Use the two approved eligible workers and the test mover for
+the readiness, capacity and priority checks. Leave both workers eligible
+and keep the other case VMs stopped.
+
+In the generated policy, check that
+`RemovePodsViolatingInterPodAntiAffinity` includes only the lab namespace.
+Verify the priority guard and eviction limits from 7.4. The Predictive log
+should name only the test mover for that strategy before the
+[Automatic step](#activate). After the first migration starts, return to
+Predictive and [restore the original settings](#restore) once evidence is
+collected.
+
+![Predictive mode selected the lab mover for an inter-pod anti-affinity violation](images/aa-03-predictive.png)
+
 ## 7. Administrator checkpoints for automatic migration
 
 The VM's node stops being eligible; the running VM is not moved by the label
