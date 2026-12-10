@@ -122,6 +122,38 @@ done
 
 </details>
 
+### When the separation rule is checked
+
+This hard anti-affinity rule is checked at initial placement and when a live
+migration picks a destination. It applies when a launcher pod is scheduled.
+Automatically separating two VMs already running on the same worker requires
+the descheduler scenario below. The spread VMs have default priority, which
+excludes them from eviction in this lab. Test 5 demonstrates a change to
+**node affinity**, the rule that controls which workers are eligible.
+
+<details>
+<summary>Optional administrator check for automatic separation</summary>
+
+Use separately prepared test VMs in an owner-approved window. Confirm:
+
+- The required `podAntiAffinity` rule is present on the running
+  `virt-launcher` pods and their labels match its selector. Use the worker's
+  `kubernetes.io/hostname` as the topology key.
+- The VM is live-migratable and eligible for eviction, and another eligible
+  worker has room.
+- The strategy that would act: the `AffinityAndTaints` profile includes
+  `RemovePodsViolatingInterPodAntiAffinity`. Check the installed descheduler's
+  generated policy for it and for the namespace and priority scope.
+
+Use **Predictive** first and read the log for a named candidate. Use **Automatic**
+briefly, and only after a named candidate and the administrator's existing
+[isolation checks](ADMIN-GUIDE.md#activate). Record placement and the completed
+migration as separate evidence, and compare the guest boot ID before and after
+(it must be unchanged). Then return to Predictive and restore the scoped settings
+as in test 5 and the [restore steps](ADMIN-GUIDE.md#restore).
+
+</details>
+
 ## 3. Try an impossible placement rule
 
 **What this shows:** OpenShift refuses an unsatisfiable hard rule instead of ignoring it.

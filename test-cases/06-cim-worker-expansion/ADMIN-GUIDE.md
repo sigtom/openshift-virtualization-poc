@@ -158,9 +158,11 @@ grep -n '^[^#]*REPLACE_' "$HOME/poc-private/case06/bmh.yaml"; echo "grep exit $?
 means a placeholder remains; `grep exit 2` or an error means the file is missing or
 unreadable. In both cases, stop and fix the file.
 
-The file starts paused with cleaning disabled and certificate verification on.
-It holds the Secret's name, not its contents. Turning certificate verification
-off is a host-specific exception that needs written owner approval.
+The file starts paused with cleaning disabled. It holds the Secret's name, not its
+contents. It sets `spec.bmc.disableCertificateVerification: true` for an approved
+host whose BMC has a self-signed certificate. That applies to this one host
+only, and the certificate is not trusted: the connection is still encrypted, but
+the BMC's identity is not verified. For a trusted certificate, set it to `false`.
 
 Disabled cleaning does not protect other disks or boot records, and the
 Assisted Installer's disk preparation is separate. Only disposable disks may be
@@ -178,8 +180,9 @@ oc get baremetalhost "$HOST" -n "$INV_NS" -o jsonpath='inventory={.metadata.labe
 ~~~
 
 **Expected:** `inventory=` your inventory, `secret=` your Secret, `cleaning=disabled`,
-`paused=true`, `online=false`, and `skipCertCheck=` empty or `false` (`true` only
-with the written exception). If anything differs or the command fails, stop here
+`paused=true`, `online=false`, and `skipCertCheck=true` (the saved
+`disableCertificateVerification` value for the approved self-signed host; expect
+`false` only if you changed the file for a trusted certificate). If anything differs or the command fails, stop here
 and ask the owner. Do not run the next block.
 
 When the review matches, start discovery. This block changes the host only if
