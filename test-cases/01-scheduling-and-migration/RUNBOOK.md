@@ -122,6 +122,20 @@ done
 
 </details>
 
+### When the separation rule is checked
+
+The scheduler evaluates the rule at initial placement and when choosing a
+live-migration destination. With **preferred** anti-affinity, the scheduler can
+place VMs together when separation is unavailable. With **required**
+anti-affinity, a VM stays Pending if no eligible worker satisfies the rule.
+Record the rule type and the result in the
+[results sheet](RESULTS-TEMPLATE.md#customer-observations).
+
+For VMs that are already running together, use the
+[rehearsed anti-affinity follow-up](RUNNING-ANTI-AFFINITY.md). It shows what
+changes on a running VM when you add a rule, then demonstrates a descheduler
+move after the rule is present on the launcher pod.
+
 ## 3. Try an impossible placement rule
 
 **What this shows:** OpenShift refuses an unsatisfiable hard rule instead of ignoring it.

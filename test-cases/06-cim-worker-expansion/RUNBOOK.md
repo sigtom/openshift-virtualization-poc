@@ -63,7 +63,10 @@ shapes (confirm in the docs and with the vendor):
 
 Use the host's own Systems id; do not assume it. Have the BMC username and
 password ready privately for the administrator (A4). They never go in this
-repository or in the host file.
+repository or in the host file. The host file also skips BMC certificate
+verification for this one approved host with a self-signed certificate
+(`disableCertificateVerification: true`); the administrator checks the saved
+value in C1.
 
 **A3. Record the "before" size** on the **workload cluster**. Write down:
 

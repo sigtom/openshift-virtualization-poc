@@ -58,5 +58,8 @@ Apply only the file a step names, never the whole folder.
   validate the target storage driver.
 - Needs surviving Ready nodes with spare capacity, shared storage that stays
   intact, NHC and FAR controllers running off SOURCE, and a BMC that stays reachable.
+- The working example has a self-signed BMC certificate and no CA. HTTPS stays
+  encrypted but the certificate is not verified, so the bypass is limited to the
+  approved SOURCE BMC. A site with a trusted certificate omits it.
 - Public repository: no credentials, hostnames or evidence. Keep completed
   results private.

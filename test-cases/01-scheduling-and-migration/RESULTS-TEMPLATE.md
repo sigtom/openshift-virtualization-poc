@@ -33,6 +33,22 @@ OCP: ______   Virtualization: ______   Descheduler operator: ______
 | Guest uptime and observation time | | |
 | Automatic migration name / phase | No new automatic migration | |
 
+## Running VM anti-affinity
+
+Use the [follow-up walkthrough](RUNNING-ANTI-AFFINITY.md). Keep the filled
+values and raw logs private.
+
+| Check | Result or evidence |
+| --- | --- |
+| Part A: rule saved on each VM template and read back on the VM instance | |
+| Part A: rule on each existing launcher, and whether the pair stayed on the same worker | |
+| Part A requirement: did the rule edit alone cause the descheduler to live-migrate one VM while both guests stayed up? | |
+| Part B: mover rule and matching peer label present on current launchers after lab preparation | |
+| Part B: Predictive nominated only the mover under inter-pod anti-affinity | |
+| Part B: new automatic migration Succeeded, mover changed workers, peer stayed put | |
+| Part B: same mover boot ID, increased uptime, same running-instance IDs | |
+| Descheduler and fixture settings restored | |
+
 ## Administrator sign-off
 
 | Required checkpoint | Confirmed / evidence |

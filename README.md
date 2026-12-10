@@ -14,6 +14,9 @@ Hands-on tests for VMware/vCenter teams learning OpenShift Virtualization.
 | 06 — Add a spare physical worker with CIM (**rehearsed on 4.22**; manual expansion, not autoscaling) | **[Run the test](test-cases/06-cim-worker-expansion/RUNBOOK.md)** | [Prepare](test-cases/06-cim-worker-expansion/ADMIN-GUIDE.md#prepare) |
 | 35 — HTPasswd login | **[Run the test](test-cases/35-htpasswd-provider/RUNBOOK.md)** | [Prepare](test-cases/35-htpasswd-provider/ADMIN-GUIDE.md#prepare) |
 
+Use the **[host and VM metrics checklist](test-cases/PERFORMANCE-METRICS-CHECKLIST.md)**
+to collect and compare results for Cases 03–05.
+
 Case 01 covers approved-host placement, VM separation, an impossible rule, a
 live migration you request, and automatic placement-rule correction. The full
 result needs both migrations. Each test shows the web console steps, matching
@@ -22,7 +25,10 @@ CLI commands and the expected result.
 Case 02 stops the kubelet (the node's agent) on one approved worker. Node Health
 Check and Fence Agents Remediation then power-cycle that worker through its BMC,
 and the VM restarts on a separate healthy host. It is a restart, not a live
-migration, and not proof of full hardware failure.
+migration, and not proof of full hardware failure. The working example has a
+self-signed BMC certificate, so certificate verification is bypassed for that one
+approved BMC only; a site with a trusted certificate omits it. Case 06 sets the
+same per-host choice on its BareMetalHost.
 
 Case 06 uses the existing CIM hub to add one spare physical worker to a managed
 cluster, then checks the new Ready worker, its capacity and a simple pod. It is a
@@ -62,7 +68,10 @@ storage.
 
 - **Case 01:** preparation and all five console scenarios were exercised with fresh
   VMs on alternate shared storage. New **vxflexos / Block / RWX** disks still need
-  target-cluster checks.
+  target-cluster checks. The [running-VM anti-affinity follow-up](test-cases/01-scheduling-and-migration/RUNNING-ANTI-AFFINITY.md)
+  was rehearsed separately. The live edit reached the VM instance and left the
+  existing launcher rules as they were. After the rule was present on the
+  launcher, the descheduler separated the VMs without a guest restart.
 - **Case 02:** automatic Redfish fencing of one source worker, VM restart on a healthy
   destination and source recovery were exercised. A captured fence-success event came
   before the replacement VM instance was created. After the **latest** run, cleanup was
