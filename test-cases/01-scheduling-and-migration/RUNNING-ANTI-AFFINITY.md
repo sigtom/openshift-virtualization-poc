@@ -5,8 +5,8 @@ DRS-style “separate virtual machines” rule.
 
 | Check | OpenShift 4.22 rehearsal result |
 | --- | --- |
-| Add a required rule to two VMs already running together | The new rule reached each VM and its running instance. The existing launcher pods kept their original scheduling rules, and the VMs stayed together. |
-| Correct a violation the descheduler can see | With a required rule on the mover’s launcher and a matching peer on the same host, the descheduler moved the mover. The peer stayed put, and the mover’s boot ID and running-instance ID were unchanged. |
+| Apply the rule to an already-running pair and have the descheduler move one VM | **Requirement unmet.** The rule reached both running VM instances. The existing launcher pods still lacked the rule, and the VMs stayed together. |
+| Correct a violation with the rule already on a launcher | **Passed in a separate exercise.** A preparation restart put the rule on the disposable launchers. The descheduler then live-migrated one VM. Its boot ID and running-instance ID stayed the same, and its peer stayed put. |
 
 Use two disposable VMs in `virt-scheduling-lab`, two eligible workers, and
 shared storage that supports live migration. The lab used shared RWX storage.
@@ -16,6 +16,10 @@ matching CLI. The screenshots show the test VMs and controls. Host names are
 shown as Worker A and Worker B.
 
 ## A. Add the rule while both VMs are running
+
+The requirement is for the edit alone to cause the descheduler to move one
+VM automatically, with both guests staying up and no operator-initiated
+migration.
 
 ### 1. Check the starting placement
 
@@ -160,17 +164,19 @@ oc get vmim -n "$NS"
 
 </details>
 
-**Expected on the rehearsed setup:** both VMs remain Running on their original
-worker. With LiveUpdate, the updated VM instance rule can take effect on a
-later migration. The rule edit itself does not start one. If the current
-launcher lacks the rule, record that result and leave the descheduler in
-Predictive. [KubeVirt live-update behavior](https://kubevirt.io/user-guide/compute/node_assignment/#live-update)
+**Observed on OpenShift 4.22:** both VMs stayed Running on the original worker,
+with the same launcher pods. The descheduler checks anti-affinity on the
+running launcher pods. With LiveUpdate, the VM instance receives the new rule
+and a later migration can carry it onto the destination launcher. Automatic
+mode acts on candidates the descheduler can already see. If both launchers
+still lack the rule, record that the requirement was unmet and leave the
+descheduler in Predictive. [KubeVirt live-update behavior](https://kubevirt.io/user-guide/compute/node_assignment/#live-update)
 
 ## B. Rehearse automatic correction of a visible violation
 
-This is a separate lab exercise. The preparation restart puts the hard rule
-on the pods before the test. The migration measured below happens after that
-restart.
+This exercise starts with the rule on the launchers. The lab restarted the
+disposable VMs to prepare them. The later descheduler-triggered live migration
+preserved the guest boot ID.
 
 ### 1. Prepare both launchers with the rule
 
