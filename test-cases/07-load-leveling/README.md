@@ -18,7 +18,7 @@ covers placement rules and a live migration you request.
 | Your role | Open this |
 | --- | --- |
 | Participant | **[Start the walkthrough](RUNBOOK.md)** with console paths, matching CLI and expected results |
-| Cluster administrator | [Approvals, isolation, descheduler settings, restore](ADMIN-GUIDE.md#prepare) |
+| Cluster administrator | [Platform setup](PLATFORM-SETUP.md), then [prepare and run the case](ADMIN-GUIDE.md#prepare) |
 | Everyone | [Record results](RESULTS-TEMPLATE.md) and [sources](REFERENCES.md) |
 
 ## What the test shows
@@ -43,10 +43,9 @@ virtual machines*), plus test-only limits:
 | `thresholdPriority` | `-999999999` | Test guard: only pods below this priority may be evicted |
 | `evictionLimits` | node 1, total 1 | At most one eviction per node and in total **per cycle** |
 
-The profile needs **PSI** (Linux pressure stall information) enabled on
-**every worker**. Enabling PSI is a platform change owned by the cluster owner
-and is **outside this test**. If PSI is not already enabled, the test is
-**Blocked**.
+The profile needs **PSI** (Linux pressure stall information) on **every
+worker**. The [platform setup](PLATFORM-SETUP.md) shows how to install the
+descheduler and enable PSI, when needed, using the web console and CLI.
 
 ## Boundaries
 
@@ -60,7 +59,8 @@ and is **outside this test**. If PSI is not already enabled, the test is
   class, set while it is stopped (an approved restart before the test).
 - Guest tools are reused from [Case 03](../03-cpu-memory-oversubscription/guest-tools/)
   (`poc-load`, `poc-sysbench`); nothing is copied here.
-- No swap, memory-density, MachineConfig or reboot steps belong to this test.
+- Finish any required host rollout before starting the test. Keep swap and
+  memory-density settings as found.
 
 ## Files
 

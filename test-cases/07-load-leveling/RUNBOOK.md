@@ -21,6 +21,8 @@ Terms for VMware admins:
 
 The administrator prepares the test and manages the shared descheduler.
 You start the agreed guest load and check what happens to the movable VM.
+Start when the administrator confirms [platform setup](PLATFORM-SETUP.md)
+and [test preparation](ADMIN-GUIDE.md#prepare) are complete.
 
 A move is **not guaranteed**. The descheduler compares a combined CPU use and
 CPU pressure value with the cluster average. If the loaded worker does not

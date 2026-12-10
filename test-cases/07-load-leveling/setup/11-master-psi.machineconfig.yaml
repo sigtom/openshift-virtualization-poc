@@ -1,0 +1,11 @@
+# CONDITIONAL. Use only when the control-plane pool hosts VMs (dual-role nodes)
+# and the owner approves. Do not apply by default. Rolls a reboot through masters.
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-master-psi-enable
+  labels:
+    machineconfiguration.openshift.io/role: master
+spec:
+  kernelArguments:
+    - psi=1

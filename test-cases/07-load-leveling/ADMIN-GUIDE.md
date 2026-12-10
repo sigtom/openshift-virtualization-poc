@@ -5,7 +5,9 @@
 > details. Use your own values when you run the case.
 
 Use this guide before the session and at the marked checkpoints in the
-[walkthrough](RUNBOOK.md). Participants do not need these commands.
+[walkthrough](RUNBOOK.md). Start with [platform setup](PLATFORM-SETUP.md) to
+check the operator and host pressure. The setup guide includes the console
+and CLI steps to add any missing prerequisite.
 
 For VMware admins: the **descheduler** is a policy-driven placement review that
 runs on a timer, and this test shows DRS-like behavior. A **worker** is the
@@ -19,7 +21,7 @@ exists, the text says so.
 
 | When | What to do |
 | --- | --- |
-| Before the session | [Session values](#session), [approvals](#approvals), [preflight](#preflight), [choose and prepare VMs](#vms) |
+| Before the session | [Set up the platform](PLATFORM-SETUP.md), [session values](#session), [approvals](#approvals), [preflight](#preflight), [choose and prepare VMs](#vms) |
 | Before walkthrough step 3 | [Snapshot and Predictive settings](#predictive) |
 | Walkthrough step 4 | [Predictive candidate check](#candidate) |
 | Walkthrough step 5 | [Fresh isolation and Automatic](#activate) |
@@ -29,7 +31,8 @@ exists, the text says so.
 The administrator makes the cluster changes. Participants watch the VM and
 run the agreed guest commands from the walkthrough.
 
-**Boundaries:** no MachineConfig, PSI, reboot, swap or memory-density changes.
+Finish any [platform setup](PLATFORM-SETUP.md) before the test window.
+During the test, keep host configuration, swap and memory density as found.
 Never `oc apply`/`oc replace` the whole KubeDescheduler. Stop on any failed
 check; do not work around it. Commands use `oc`, `virtctl`, `jq` and standard Linux tools
 from a jump host, run from `test-cases/07-load-leveling` in Bash.
@@ -41,6 +44,7 @@ guarded CLI patches for changes to the VM template and shared policy.
 
 ## Preparation checklist
 
+- [ ] [Platform setup](PLATFORM-SETUP.md) complete or prerequisites already met.
 - [ ] Written approvals from section 1, including the soft-taint effect.
 - [ ] Preflight (section 2) passed: PSI configuration, metric visibility and operator admission.
 - [ ] Movable VM prepared and restarted **before** the session (section 3).
@@ -81,9 +85,9 @@ Record each approval with name and time on the results sheet. Without all of
 them, the test is **Blocked**.
 
 - **Descheduler owner:** five spec fields change for the window and are then
-  restored. Any GitOps or other writer is paused (section 4.1). The shared
-  descheduler may already run in Predictive mode under GitOps; that does not
-  mean these settings are in place, and the owner still approves.
+  restored. Agree on the change window with anyone else who manages the
+  object (section 4.1). Confirm which profile is active even if the mode
+  already shows Predictive.
 - **Cluster owner, soft taints:** `devEnableSoftTainter` adds soft scheduling
   hints to nodes it sees as busy. They affect scheduling of **every new pod in
   the cluster**, not only the test. Namespace and priority cannot limit this.
@@ -148,7 +152,8 @@ check has no console equivalent; the CLI above is read-only.
 
 The profile reads CPU pressure (PSI, "pressure stall information") from **all**
 worker nodes. Three different things can be true or false, so check and record
-each one separately. This section only reads; it never enables anything.
+each one separately. Use [host setup](PLATFORM-SETUP.md#c-psi) if the host
+checks show that PSI is disabled.
 
 | Layer | Question | Where to look |
 | --- | --- | --- |
@@ -179,8 +184,8 @@ done | tee "$LL_EVIDENCE/psi-kernel-args.txt"
 </details>
 
 **Expected result:** PSI is already enabled on every worker. `psi=1` is the
-documented MachineConfig setting. If the setting is absent, ask the platform
-owner to confirm the node configuration before continuing. The other two
+documented MachineConfig setting. If the setting is absent, confirm the
+host runtime. Follow [host setup](PLATFORM-SETUP.md#c-psi) if PSI is disabled. The other two
 queries list dual-role hosts. A dual-role host can count toward the two
 eligible VM hosts once the owner approves and it passes the same checks.
 
@@ -492,9 +497,8 @@ oc get kubedescheduler cluster -n "$DS_NS" --show-managed-fields \
 
 </details>
 
-**Expected result:** you know every manager that writes the object. If GitOps
-or another team can write it, agree a pause with them before 4.3. Never delete
-or re-create an existing object.
+**Expected result:** you know who writes the object. If another tool or team
+reconciles it, agree on a window before 4.3.
 
 ### 4.2 Snapshot (read-only)
 
@@ -519,11 +523,9 @@ oc get nodes -o json | jq -r '.items[] | .metadata.name as $n | (.spec.taints //
 
 </details>
 
-**Expected result:** a saved snapshot of the existing settings, whatever they
-are (the shared descheduler may already be Predictive and GitOps-managed), plus
-the list of existing soft taints. If the object is **NotFound**, stop. Have the
-operator owner finish the normal descheduler setup before this test. Do not
-continue with an empty snapshot.
+**Expected result:** a saved snapshot of the existing settings and a list
+of existing soft taints. If the object is **NotFound**, follow
+[descheduler setup](PLATFORM-SETUP.md#b-kubedescheduler), then take a snapshot.
 
 ### 4.3 Apply Predictive settings
 
@@ -933,7 +935,7 @@ do not paste YAML in the console.*
 
    **Expected result:** no difference. A test-added soft taint that remains
    goes to the cluster owner, who decides whether to remove it.
-6. Confirm with the owner that their tool (for example GitOps) is back in sync.
+6. Confirm that the descheduler owner has the restored settings.
 
 <a id="cleanup"></a>
 
@@ -985,7 +987,7 @@ do not paste YAML in the console.*
 
 | Symptom | Likely cause |
 | --- | --- |
-| Operator Degraded, PSI message | Operator admission (layer C, section 2.2) failed: **Blocked**; hand the three-layer evidence to the platform owner and do not enable it here |
+| Operator Degraded, PSI message | Operator admission (layer C, section 2.2) failed: **Blocked**; review the three checks with the platform owner and follow [host setup](PLATFORM-SETUP.md#c-psi) |
 | Metric samples visible but operator cannot read `/proc/pressure/cpu` | Layers B and C disagree: **Blocked**, platform owner review |
 | Worker also listed as control plane | Owner review; can qualify only with owner agreement and passing PSI and health proof |
 | HCO metric `1` or alert | Profile or customizations not accepted by this HCO release |

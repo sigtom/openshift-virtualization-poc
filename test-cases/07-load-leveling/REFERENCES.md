@@ -35,8 +35,8 @@ stable conditions. If not, the test is **Blocked**.
 
 ## Out of scope
 
-- Enabling PSI (a MachineConfig kernel argument with rolling reboots) belongs to
-  the platform owner. This test only reads the state.
+- The [platform setup](PLATFORM-SETUP.md#c-psi) covers enabling PSI before the
+  test, with a separate approved rollout for the affected hosts.
 - Swap, memory density, CPU allocation ratio and HCO density changes.
 - A memory-based balancing policy. The optional `poc-load start mem` load also
   uses CPU and is not host memory overcommit.
