@@ -844,6 +844,10 @@ the console, use **Home → Search → VirtualMachineInstance**, select the
 test project and instance, and check the **YAML** tab under
 `status.conditions`.
 
+Before stopping the VM during cleanup, capture the **Succeeded** row and
+the VM's **Overview**. Keep those captures private. The migration record
+can disappear when the VM stops.
+
 <details>
 <summary>Equivalent CLI</summary>
 
@@ -854,7 +858,8 @@ oc get vmim -n "$MOVABLE_NS" -o json | jq -r --arg vm "$MOVABLE_VM" --arg t "$T0
   | .metadata.uid as $uid
   | select(.spec.vmiName == $vm and .metadata.creationTimestamp >= $t)
   | select(any($before[0].items[]; .metadata.uid == $uid) | not)
-  | "\(.metadata.name) created=\(.metadata.creationTimestamp) phase=\(.status.phase)"'
+  | "\(.metadata.name) created=\(.metadata.creationTimestamp) phase=\(.status.phase)"' \
+  | tee "$LL_EVIDENCE/migration-result.txt"
 oc wait vmi/"$MOVABLE_VM" -n "$MOVABLE_NS" --for=condition=Ready --timeout=120s
 oc wait vmi/"$MOVABLE_VM" -n "$MOVABLE_NS" --for=condition=LiveMigratable --timeout=120s
 test "$(oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}')" = "$(cat "$LL_EVIDENCE/vmi-before.uid")" \

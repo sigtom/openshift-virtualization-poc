@@ -203,6 +203,8 @@ VM, run the step 2 commands again.
 elapsed time. The VM shows **Running** on a different Node (**Overview →
 Node**). Give the instance time to return to **Ready** after the migration
 shows **Succeeded**. Write the new Node and the migration name on the sheet.
+Capture the **Succeeded** row and the VM's **Overview** while the VM is
+running. The migration row can disappear after VM shutdown.
 Compare the source and destination graphs (**Compute → Nodes → worker →
 Overview**) while the planned load is still running. Record whether the load
 changed. The automatic move is the result this test measures.
