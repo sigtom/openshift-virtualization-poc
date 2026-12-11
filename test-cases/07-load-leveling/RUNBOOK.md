@@ -1,8 +1,8 @@
 # Walkthrough: load-aware automatic live migration
 
-> **Live run pending.** Target: OpenShift 4.21. The screenshots are 4.22
-> navigation examples. Black boxes cover lab details. Record your own values
-> on the [results sheet](RESULTS-TEMPLATE.md).
+> The [rehearsal](#rehearsal-result) passed on OpenShift 4.22. This
+> walkthrough targets OpenShift 4.21. Record your own values on the
+> [results sheet](RESULTS-TEMPLATE.md).
 
 **Goal:** add CPU load on one worker and see OpenShift live-migrate one
 approved VM away from it by itself, without restarting the guest. If you know
@@ -28,6 +28,8 @@ A move is **not guaranteed**. The descheduler compares a combined CPU use and
 CPU pressure value with the cluster average. If the loaded worker does not
 stand out enough within 5 minutes, the result is **Not demonstrated**. That is
 a valid outcome; do not add extra load.
+
+![The movable VM and its three load generators share Worker A before the test](images/10-placement-before-load.png)
 
 Every step gives the **web console** path first. The CLI is optional and
 collapsed under *Equivalent CLI*.
@@ -199,10 +201,11 @@ VM, run the step 2 commands again.
 
 **Expected result:** the **same** boot ID, and uptime larger by about the
 elapsed time. The VM shows **Running** on a different Node (**Overview →
-Node**). Write the new Node and the migration name on the sheet. Compare the
-source and destination graphs (**Compute → Nodes → worker → Overview**) while
-the planned load is still running. Record whether the load changed; a
-successful move alone does not prove that workload performance improved.
+Node**). Give the instance time to return to **Ready** after the migration
+shows **Succeeded**. Write the new Node and the migration name on the sheet.
+Compare the source and destination graphs (**Compute → Nodes → worker →
+Overview**) while the planned load is still running. Record whether the load
+changed. The automatic move is the result this test measures.
 
 ## 7. Stop the load and finish
 
@@ -223,3 +226,18 @@ Hand the sheet to the administrator, who restores the shared settings.
 **Stop and tell the administrator** if any other VM moves, the movable VM
 restarts (boot ID changed), a migration fails, or a console shows `BLOCKED` or
 `FAILED`.
+
+## Rehearsal result
+
+On OpenShift 4.22, three 10-vCPU load generators and one movable VM started
+on Worker A, with VM disks on shared NFS Filesystem/RWX volumes. When the
+three guests ran the Case 03 CPU load helper, Worker A's combined CPU use and
+pressure score rose from 0.21 to 0.64. The score is the value used by this
+policy and combines both readings.
+
+Predictive identified only the movable VM. Automatic issued one eviction
+request, and the cluster created a live migration that succeeded on Worker B.
+All three load generators stayed on Worker A. The migrated VM returned to
+**Ready** and **LiveMigratable** with the same instance UID and guest boot ID,
+and its guest uptime increased. The load was stopped and the original
+descheduler settings and soft taints were verified after restoration.

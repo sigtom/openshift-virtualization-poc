@@ -12,7 +12,7 @@ Hands-on tests for VMware/vCenter teams learning OpenShift Virtualization.
 | 04 — Network oversubscription (**client validation pending**) | **[Run the test](test-cases/04-network-oversubscription/RUNBOOK.md)** | [Prepare](test-cases/04-network-oversubscription/ADMIN-GUIDE.md#prepare) |
 | 05 — Storage IOPS (**client validation pending**; Dell layer **deferred**) | **[Run the test](test-cases/05-storage-iops/RUNBOOK.md)** | [Prepare](test-cases/05-storage-iops/ADMIN-GUIDE.md#prepare) |
 | 06 — Add a spare physical worker with CIM (**rehearsed on 4.22**; manual expansion, not autoscaling) | **[Run the test](test-cases/06-cim-worker-expansion/RUNBOOK.md)** | [Prepare](test-cases/06-cim-worker-expansion/ADMIN-GUIDE.md#prepare) |
-| 07 — Load-aware automatic live migration (**live run pending**) | **[Run the test](test-cases/07-load-leveling/RUNBOOK.md)** | [Prepare](test-cases/07-load-leveling/ADMIN-GUIDE.md#prepare) |
+| 07 — Load-aware automatic live migration (**rehearsed on 4.22**) | **[Run the test](test-cases/07-load-leveling/RUNBOOK.md)** | [Prepare](test-cases/07-load-leveling/ADMIN-GUIDE.md#prepare) |
 | 35 — HTPasswd login | **[Run the test](test-cases/35-htpasswd-provider/RUNBOOK.md)** | [Prepare](test-cases/35-htpasswd-provider/ADMIN-GUIDE.md#prepare) |
 
 Case 01 covers approved-host placement, VM separation, an impossible rule, a
@@ -92,9 +92,9 @@ storage.
   pod were exercised with a 4.21 hub. After the **latest** run, cleanup was held for
   review; an earlier rehearsal removed its check workload. It starts from an existing
   CIM setup and a spare approved server; it does not show autoscaling.
-- **Case 07:** console paths and the Predictive patch server dry run were
-  checked on 4.22. The lab failed the pressure and isolation checks. The
-  load, Automatic mode and the live migration still need a qualifying lab run.
+- **Case 07:** a CPU-loaded worker triggered one automatic live migration
+  on 4.22 with shared NFS Filesystem/RWX volumes. The VM moved without a
+  guest restart. See the [rehearsal result](test-cases/07-load-leveling/RUNBOOK.md#rehearsal-result).
 - **Case 35:** provider setup, first login, native password update, cluster-admin access,
   new-password login, old-password refusal and scoped cleanup were exercised with a
   temporary test account. Reusing an existing provider remains unverified.

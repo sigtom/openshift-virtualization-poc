@@ -1,8 +1,8 @@
 # Administrator guide: load-aware automatic live migration
 
-> **Live run pending.** Target: OpenShift 4.21. The console screenshots and
-> Predictive patch server dry run were checked on 4.22. Black boxes cover lab
-> details. Use your own values when you run the case.
+> The [rehearsal](RUNBOOK.md#rehearsal-result) passed on OpenShift 4.22 with
+> shared Filesystem/RWX volumes. This guide targets OpenShift 4.21. Use your
+> own values when you run the case.
 
 Use this guide before the session and at the marked checkpoints in the
 [walkthrough](RUNBOOK.md). Start with [platform setup](PLATFORM-SETUP.md) to
@@ -150,14 +150,13 @@ check has no console equivalent; the CLI above is read-only.
 
 ### 2.2 Pressure (PSI) on the VM hosts: three separate checks
 
-The profile reads CPU pressure (PSI, "pressure stall information") from **all**
-worker nodes. Three different things can be true or false, so check and record
-each one separately. Use [host setup](PLATFORM-SETUP.md#c-psi) if the host
-checks show that PSI is disabled.
+The profile requires pressure stall information (PSI) on **all worker
+nodes**. Record the host, monitoring, and operator checks separately.
+Use [host setup](PLATFORM-SETUP.md#c-psi) when the kernel has PSI disabled.
 
 | Layer | Question | Where to look |
 | --- | --- | --- |
-| A. Configuration | Is PSI configured on each worker? | Kernel arguments in the applied MachineConfig |
+| A. Host runtime | Does each worker expose CPU pressure? | Applied MachineConfig and the host's `/proc/pressure/cpu` |
 | B. Metric visibility | Does monitoring show CPU pressure samples for every worker? | Metrics query |
 | C. Operator admission | Does the descheduler operator accept the settings? | The operator's own runtime view, then the KubeDescheduler conditions (section 4.4) |
 
@@ -183,11 +182,20 @@ done | tee "$LL_EVIDENCE/psi-kernel-args.txt"
 
 </details>
 
-**Expected result:** PSI is already enabled on every worker. `psi=1` is the
-documented MachineConfig setting. If the setting is absent, confirm the
-host runtime. Follow [host setup](PLATFORM-SETUP.md#c-psi) if PSI is disabled. The other two
-queries list dual-role hosts. A dual-role host can count toward the two
-eligible VM hosts once the owner approves and it passes the same checks.
+Verify that the kernel exposes CPU pressure on each worker. If authorized,
+repeat this command for each worker listed above. Replace `REPLACE_WORKER`
+with its name. The command uses a temporary node debug pod.
+
+~~~sh
+NODE=REPLACE_WORKER
+oc debug "node/$NODE" -- chroot /host cat /proc/pressure/cpu
+~~~
+
+**Expected result:** each host returns pressure lines. All-zero readings
+are valid on an idle host. Use `psi=1` in
+[host setup](PLATFORM-SETUP.md#c-psi) if the file is missing. The two role
+queries above identify dual-role hosts. Check PSI on those workers too,
+and get owner approval before using one as a migration host.
 
 **B. Metric visibility.** Open **Observe → Metrics** and run the query below.
 
@@ -207,8 +215,9 @@ oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
 </details>
 
 **Expected result:** one series for every worker. If a worker is missing,
-verify how node CPU pressure is collected in your monitoring before continuing.
-Check the operator separately below.
+check its metrics collection before continuing. Monitoring can return a
+series with a zero rate even when the host pressure file is missing.
+Use the host and operator checks to confirm PSI.
 
 **C. Operator admission.** The operator checks for the `/proc/pressure`
 directory in its own container. This read-only check looks at the same place.
@@ -224,11 +233,13 @@ oc exec -n "$DS_NS" deploy/descheduler-operator -- cat /proc/pressure/cpu
 
 </details>
 
-**Expected result:** pressure lines such as `some avg10=… avg60=… avg300=…
-total=…`. `No such file or directory` means the operator cannot see pressure: a
-**stop**. Record it with the layer A and B results and hand it to the platform
-owner. The final condition check is after section 4.3: the operator conditions
-must not contain `can only be used when PSI metrics are enabled`.
+**Expected result:** pressure lines such as
+`some avg10=… avg60=… avg300=… total=…`. If the file is missing,
+check the host where the operator pod runs. If PSI is off there, include
+that host's pool in the approved [rollout](PLATFORM-SETUP.md#c-psi).
+If the host file exists and the operator still cannot read it, stop and
+give both readings to the platform owner. Verify the operator conditions
+in section 4.4 after applying the Predictive configuration.
 
 ### 2.3 Nodes, storage and migration settings
 
@@ -621,7 +632,9 @@ refusal each show up differently.
 - `LowNodeUtilization` present with deviation thresholds and a Prometheus
   query; limits 1 per node and 1 total. Copy the threshold values and the
   query text onto the sheet;
-- HCO metric `0`.
+- HCO metric `0`. After the rollout, repeat the query after the next
+  monitoring scrape if the first sample still shows `1`. Continue only
+  when it reads `0`.
 
 Record the metric per node with the query copied from the policy (read-only;
 console: **Observe → Metrics**):
@@ -781,10 +794,11 @@ oc get vmim -n "$MOVABLE_NS" -w
 
 </details>
 
-**Expected result:** the log names the movable launcher pod under
-`LowNodeUtilization`. With background evictions it may report
-`evictionRequests=1` and `evictedPods=0`; that is normal. A cluster-created
-migration (normally named `kubevirt-evacuation-…`) appears. In the console,
+**Expected result:** the Automatic log records one eviction request. With
+background evictions it can show `evictionRequests=1` and `evictedPods=0`
+without listing the pod. The earlier Predictive log identifies that pod.
+Look for a new cluster-created migration (normally named
+`kubevirt-evacuation-…`) for the movable VM. In the console,
 open **Virtualization → VirtualMachines → Overview**, find the **Compute
 migrations** summary and click a status count to open the list. Fallback:
 **Home → Search →** `VirtualMachineInstanceMigration` with the project selected.
@@ -824,7 +838,11 @@ drain, pod delete, or manual migration presented as a result.
 ### 7.1 Proof (read-only)
 
 Console: VM **Overview** shows the new **Node** and **Running**; the
-**Compute migrations** list shows the migration as **Succeeded**.
+**Compute migrations** list shows the migration as **Succeeded**. Wait
+for the VM to be ready on the new node. To see its instance conditions in
+the console, use **Home → Search → VirtualMachineInstance**, select the
+test project and instance, and check the **YAML** tab under
+`status.conditions`.
 
 <details>
 <summary>Equivalent CLI</summary>
@@ -837,6 +855,8 @@ oc get vmim -n "$MOVABLE_NS" -o json | jq -r --arg vm "$MOVABLE_VM" --arg t "$T0
   | select(.spec.vmiName == $vm and .metadata.creationTimestamp >= $t)
   | select(any($before[0].items[]; .metadata.uid == $uid) | not)
   | "\(.metadata.name) created=\(.metadata.creationTimestamp) phase=\(.status.phase)"'
+oc wait vmi/"$MOVABLE_VM" -n "$MOVABLE_NS" --for=condition=Ready --timeout=120s
+oc wait vmi/"$MOVABLE_VM" -n "$MOVABLE_NS" --for=condition=LiveMigratable --timeout=120s
 test "$(oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}')" = "$(cat "$LL_EVIDENCE/vmi-before.uid")" \
   && echo "Running-instance ID unchanged" || echo "STOP: running instance changed"
 oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}{" node="}{.status.nodeName}{"\n"}{.status.migrationState.sourceNode}{" -> "}{.status.migrationState.targetNode}{" completed="}{.status.migrationState.completed}{" failed="}{.status.migrationState.failed}{"\n"}'
@@ -845,14 +865,15 @@ oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{range .status.conditions
 
 </details>
 
-**Pass** only if all hold: exactly one new migration created after `T0` and
-not by a person; phase `Succeeded`; source is `SOURCE` and target differs; the
-log attributes the eviction to `LowNodeUtilization` for the movable pod only;
-the VMI UID is unchanged; guest `boot_id` unchanged and uptime increased
-(walkthrough step 6); `Ready=True` and `LiveMigratable=True`. Record whether
-the destination was `TARGET` or another worker. If the Automatic log is
-missing, record the observed result as **Not demonstrated**. The eviction
-limits apply each cycle.
+**Pass** requires a Predictive log naming only the movable pod as a
+`LowNodeUtilization` candidate, an Automatic log showing one eviction request,
+and exactly one new cluster-created migration for the movable VM after `T0`.
+The migration must reach `Succeeded` from `SOURCE` to a different node. The
+instance UID and guest boot ID must match the baseline, guest uptime must
+increase (walkthrough step 6), and the instance must return to `Ready=True`
+and `LiveMigratable=True`. Record whether the destination was `TARGET` or
+another worker. If the Automatic log is missing, record **Not demonstrated**.
+The eviction limits apply each cycle.
 
 While the planned load is still running, repeat the node-metric query:
 

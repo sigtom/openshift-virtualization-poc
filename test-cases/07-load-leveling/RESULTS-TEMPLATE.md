@@ -1,8 +1,8 @@
 # Results: load-aware automatic live migration
 
-> **Not run.** Use **Pass**, **Fail**, **Not demonstrated** (no move within the
-> bounded window), **Blocked** (a prerequisite or approval missing) or
-> **Not run**. Keep completed copies private.
+> Record one result per run. Use **Pass**, **Fail**, **Not demonstrated**
+> (no move within the bounded window), **Blocked** (a prerequisite or
+> approval missing) or **Not run**. Keep completed copies private.
 
 Date: ______   Participant: ______   Administrator: ______
 OCP: ______   Virtualization: ______   Descheduler Operator: ______
@@ -22,7 +22,9 @@ OCP: ______   Virtualization: ______   Descheduler Operator: ______
 | Check | Result |
 | --- | --- |
 | `KubeVirtRelieveAndMigrate` in the profile list; all `dev*` fields in the schema | |
-| PSI confirmed on every worker and visible to the descheduler operator | |
+| Host: `/proc/pressure/cpu` readable on every worker; any updated pools completed their rollout | |
+| Monitoring: CPU pressure series present for every worker | |
+| Operator: `/proc/pressure/cpu` readable inside the descheduler operator | |
 | Two eligible VM hosts and platform-owner approval for any dual-role hosts | |
 | Server dry-run of the Predictive patch showed exactly the five values | |
 | Operator: no Degraded, no PSI message; HCO Available, not Degraded, not Progressing; HCO descheduler metric 0 | |
@@ -74,8 +76,10 @@ Agreed TARGET: ______   Helpers in: `/usr/local/bin` / `~/poc-bin`
 
 **Pass / Fail / Not demonstrated / Blocked / Not run**: ______
 
-Pass needs: one new migration created by the cluster after Automatic started;
-`Succeeded`; destination differs from source; only the movable pod named;
-same VMI UID and boot ID; uptime increased; Ready and LiveMigratable.
+Pass needs a Predictive log naming only the movable pod and an Automatic log
+with one eviction request. The cluster must create one migration for that VM
+after Automatic starts. It must reach `Succeeded` on a different node, with
+the same VMI UID and boot ID, increased uptime, and Ready and LiveMigratable
+conditions restored.
 
 Notes: ______

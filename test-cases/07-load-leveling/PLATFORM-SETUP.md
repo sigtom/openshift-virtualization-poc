@@ -112,9 +112,11 @@ instance is **Predictive** with `--dry-run=true` on the operand.
 
 ## C. Enable pressure stall information (PSI)
 
-Use this section when the [host checks](ADMIN-GUIDE.md#22-pressure-psi-on-the-vm-hosts-three-separate-checks)
-confirm that PSI is disabled. If the hosts already expose CPU pressure, check
-monitoring and the operator’s view before changing a MachineConfig.
+PSI is a host kernel setting. The load-aware profile requires it on every
+worker. Use the [preflight](ADMIN-GUIDE.md#22-pressure-psi-on-the-vm-hosts-three-separate-checks)
+to verify host pressure, Prometheus coverage, and the operator's view.
+If those checks pass, proceed to the test. When host PSI is off, add
+`psi=1` through a MachineConfig during an approved maintenance window.
 
 ### 1. Confirm which nodes will reboot
 
@@ -131,12 +133,19 @@ expect to roll.
 - Each affected pool can roll independently. Use one pool at a time. If one
   template would affect several pools, agree with the owner on a rollout that
   keeps the other pools from rolling concurrently before you create it.
-- Check that the cluster, pools, and etcd are healthy. Plan where VMs will
-  run during drains and how to handle VMs that cannot live-migrate. Confirm
-  capacity, disruption budgets, and the approved maintenance window.
+- Check that the cluster, pools, and etcd are healthy. Confirm that VMs
+  have eligible migration targets with headroom. For VMs that cannot
+  live-migrate, agree how they will stop and recover in the window.
+- Check disruption budgets on affected nodes. A single-instance application
+  with zero allowed disruptions can block a drain. Arrange a supported
+  failover or an approved shutdown in the maintenance plan before starting
+  that pool.
 
 <details>
 <summary>Equivalent CLI</summary>
+
+Set `NODE` to an affected node and repeat the pod check for each
+member of the pool.
 
 ~~~sh
 oc get mcp -o custom-columns='POOL:.metadata.name,CONFIG:.status.configuration.name,PAUSED:.spec.paused,MAXUNAVAILABLE:.spec.maxUnavailable'
@@ -146,6 +155,7 @@ oc get co machine-config etcd
 oc get pods -n "$DS_NS" -o wide
 oc get vmim -A
 oc get pdb -A
+oc get pods -A --field-selector "spec.nodeName=$NODE" -o wide
 oc get vmi -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, .status.nodeName, ([.status.conditions[]? | select(.type=="LiveMigratable").status] | first // "Unknown")] | @tsv'
 ~~~
 
@@ -162,6 +172,10 @@ Machine Config Operator will cordon, drain, and reboot the affected nodes.
   [master PSI](setup/11-master-psi.machineconfig.yaml) in its own rollout.
 
 ![Create MachineConfig YAML editor](images/08-machineconfigs.png)
+
+After saving, open the MachineConfig's **YAML** tab and check the argument.
+
+![Applied MachineConfig with the psi=1 kernel argument](images/09-worker-psi-applied.png)
 
 <details>
 <summary>Equivalent CLI</summary>
@@ -208,22 +222,28 @@ oc get vmi -A
 oc get vmim -A
 ~~~
 
-For each affected worker, check the host. This opens a temporary node debug pod.
+For each affected worker, confirm the effective boot argument and CPU
+pressure file. Each check uses a temporary node debug pod.
 
 ~~~sh
 for NODE in "${NODES[@]}"; do
-  oc debug "node/$NODE" -- chroot /host cat /proc/pressure/cpu
+  oc debug "node/$NODE" -- chroot /host sh -c '
+    tr " " "\n" < /proc/cmdline | grep -x "psi=1" &&
+    cat /proc/pressure/cpu
+  '
 done
 ~~~
 
 </details>
 
-**Expected:** the pool selected the new MachineConfig, the rendered kernel
-arguments include `psi=1`, and every recorded node has matching current and
-desired configs, state `Done`, and status **Ready**. Check that VMs have
-recovered and no migration is stuck. Before the test, repeat the
+**Expected:** the pool selected the new MachineConfig, shows
+`Updated=True`, `Updating=False`, and `Degraded=False`, and every recorded
+node is **Ready** with matching current and desired configs. Check that
+each host reports `psi=1` and a readable CPU pressure file. Confirm the
+affected workloads recovered and no migration is stuck before starting the
+next pool. Before the test, repeat the
 [PSI preflight](ADMIN-GUIDE.md#22-pressure-psi-on-the-vm-hosts-three-separate-checks)
-to confirm pressure on every worker, in monitoring, and inside the operator.
+for every worker, monitoring, and the operator.
 
 If the owner approves a rollback, use **Compute → MachineConfigs → the
 object you created → Actions → Delete** or `oc delete -f "$PSI_FILE"` for that

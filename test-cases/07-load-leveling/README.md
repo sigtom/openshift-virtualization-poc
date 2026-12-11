@@ -1,8 +1,9 @@
 # Test 07: Load-aware automatic live migration
 
-> **Live run pending.** Console navigation and the Predictive patch server dry run
-> were checked on OpenShift 4.22. The walkthrough targets 4.21. Record the
-> run in the [results sheet](RESULTS-TEMPLATE.md).
+> **Rehearsal passed on OpenShift 4.22** using shared NFS volumes with
+> Filesystem/RWX access. The walkthrough targets 4.21. See the
+> [rehearsal result](RUNBOOK.md#rehearsal-result) and record your own run in
+> the [results sheet](RESULTS-TEMPLATE.md).
 
 For VMware/vCenter teams asking: *will OpenShift move a VM off a busy host by
 itself, the way DRS does?* Competitor VMs add CPU load on one worker. The
