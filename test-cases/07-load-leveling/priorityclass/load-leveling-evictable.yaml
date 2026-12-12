@@ -1,0 +1,30 @@
+# Reserved PriorityClass for Case 07 (cluster-scoped).
+#
+# Why: the KubeVirtRelieveAndMigrate profile uses LowNodeUtilization, which
+# does not honour a namespace include. The boundary is the priority filter
+#   profileCustomizations.thresholdPriority: -999999999
+# Only pods BELOW it can be evicted. Only the one movable test VM gets this
+# class. Every other pod in the cluster must have an explicit priority at or
+# above the threshold and no force-evict annotation (ADMIN-GUIDE 2.4).
+#
+# Create explicitly, never by a directory apply:
+#   oc get priorityclass load-leveling-evictable   # must be NotFound
+#   oc create -f priorityclass/load-leveling-evictable.yaml
+# Record its UID. Delete it at cleanup only if the UID still matches and no pod
+# uses it.
+#
+# preemptionPolicy Never: pods of this class never preempt anything.
+# globalDefault false: no other pod gets this class implicitly.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: load-leveling-evictable
+  labels:
+    load-leveling.example.com/case: "07"
+value: -1000000000
+globalDefault: false
+preemptionPolicy: Never
+description: >-
+  Case 07 load-leveling test only. Below the test KubeDescheduler
+  thresholdPriority (-999999999). Assigned only to the one approved movable
+  test VM.

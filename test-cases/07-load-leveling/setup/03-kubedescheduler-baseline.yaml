@@ -1,0 +1,13 @@
+# Case 07 setup - create only. Skip if KubeDescheduler "cluster" exists; never replace it.
+# Simple baseline. The test profile is set later (ADMIN-GUIDE.md#predictive).
+apiVersion: operator.openshift.io/v1
+kind: KubeDescheduler
+metadata:
+  name: cluster
+  namespace: openshift-kube-descheduler-operator
+spec:
+  managementState: Managed
+  mode: Predictive
+  deschedulingIntervalSeconds: 3600
+  profiles:
+    - AffinityAndTaints
