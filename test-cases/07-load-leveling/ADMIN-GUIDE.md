@@ -848,6 +848,13 @@ Before stopping the VM during cleanup, capture the **Succeeded** row and
 the VM's **Overview**. Keep those captures private. The migration record
 can disappear when the VM stops.
 
+You can also check **Overview → View all events** from the cluster
+overview. Select the test project and filter for `migration`. In the
+rehearsal, the evacuation controller created the migration and the source
+node reported success.
+
+![OpenShift console events for creating and completing the automatic migration](images/11-automatic-migration-events.png)
+
 <details>
 <summary>Equivalent CLI</summary>
 
@@ -860,6 +867,7 @@ oc get vmim -n "$MOVABLE_NS" -o json | jq -r --arg vm "$MOVABLE_VM" --arg t "$T0
   | select(any($before[0].items[]; .metadata.uid == $uid) | not)
   | "\(.metadata.name) created=\(.metadata.creationTimestamp) phase=\(.status.phase)"' \
   | tee "$LL_EVIDENCE/migration-result.txt"
+oc get events -n "$MOVABLE_NS" --field-selector reason=SuccessfulMigration
 oc wait vmi/"$MOVABLE_VM" -n "$MOVABLE_NS" --for=condition=Ready --timeout=120s
 oc wait vmi/"$MOVABLE_VM" -n "$MOVABLE_NS" --for=condition=LiveMigratable --timeout=120s
 test "$(oc get vmi "$MOVABLE_VM" -n "$MOVABLE_NS" -o jsonpath='{.metadata.uid}')" = "$(cat "$LL_EVIDENCE/vmi-before.uid")" \

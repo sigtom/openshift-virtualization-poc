@@ -243,3 +243,10 @@ All three load generators stayed on Worker A. The migrated VM returned to
 **Ready** and **LiveMigratable** with the same instance UID and guest boot ID,
 and its guest uptime increased. The load was stopped and the original
 descheduler settings and soft taints were verified after restoration.
+
+The console events below show the evacuation controller creating the
+migration and the source node reporting success. From the cluster
+**Overview** page, select **View all events** and choose the test project
+to see events from your run.
+
+![Console events for the evacuation controller creating the migration and the source node reporting success](images/11-automatic-migration-events.png)
