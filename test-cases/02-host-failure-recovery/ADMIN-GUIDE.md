@@ -44,8 +44,9 @@ the administrator's known fingerprint before accepting it.
   with `minHealthy`, which is not set. It is safe only because exactly one node
   is selected, so verify the selection every time.
 - FAR template: `fence_redfish`, action `reboot`, `OutOfServiceTaint`, mapping
-  for SOURCE only. The Secret holds `--username` and `--password`; those keys
-  are not repeated in `sharedparameters`.
+  for SOURCE only, plus the value-less `--ssl-insecure` flag for SOURCE only
+  (self-signed BMC example; see [BMC TLS mode](#bmc-tls-mode)). The Secret holds
+  `--username` and `--password`; those keys are not repeated in `sharedparameters`.
 - Client VM storage: **vxflexos, Block, ReadWriteMany**.
 - The selected VM (`VMNS`/`VM`) restarts automatically: run strategy **Always** or
   **RerunOnFailure**. **Manual** does not restart, so it is ineligible.
@@ -163,69 +164,65 @@ The new example is the one exception to the node and strategy rows **before** it
 Start: it is Halted with no VMI. Start it from the console, then run the checks;
 the strategy should now read `Always`.
 
-### Private directory and CA
+<a id="private-directory-and-ca"></a>
+
+### Private directory
 
 Run these steps in the same **Bash session on your Linux administration
-workstation**, in this order: Private directory and CA, BMC mapping, Fencing
-Secret, BMC certificate trust. `PRIV` exists only in the shell that set it.
-If a later block says the private folder is missing, return here.
+workstation**, in this order: Private directory, BMC mapping, Fencing Secret,
+BMC TLS mode. `PRIV` exists only in the shell that set it. If a later block says
+the private folder is missing, return here.
 
-Save the approved CA bundle for the SOURCE worker's BMC as a PEM file on your
-workstation. For a CA-signed BMC certificate, use the issuing CA bundle.
-`mktemp -d` creates the private destination directory. Keep it outside the
-checkout. The first path in the copy command is the existing PEM file. For
-example, if you saved it in `Downloads`, run:
+`mktemp -d` creates a private folder outside the checkout. This path needs no CA
+file.
 
 ~~~sh
 umask 077
-PRIV=$(mktemp -d) &&
-  cp "$HOME/Downloads/approved-bmc-ca.pem" "$PRIV/bmc-ca.pem"
+PRIV=$(mktemp -d)
 ~~~
-
-Use the actual file path if you saved it elsewhere. There is no need to create
-`/PRIVATE/PATH/TO/APPROVED-BMC-CA.pem`. It is a placeholder for the existing
-PEM. The local copy is used by the BMC mapping check below.
-The fencing operator's trust is checked separately under
-[BMC certificate trust](#bmc-certificate-trust). Stop if that check reports a
-TLS error.
 
 ### BMC mapping
 
 Needs the previous step. Read-only `GET`s; nothing is reset. `curl` prompts for
-the password. Never use `-k`. Paste the whole block; it runs nothing unless the
-private folder and CA are present.
+the password. The self-signed example uses HTTPS with `--insecure`, scoped to
+the **approved SOURCE BMC endpoint**. This keeps HTTPS encryption and skips
+certificate identity verification for that endpoint. Paste the block after
+creating the private folder.
 
 ~~~sh
-if [ -n "${PRIV:-}" ] && [ -d "$PRIV" ] && [ -O "$PRIV" ] && [ -s "$PRIV/bmc-ca.pem" ]; then
+if [ -n "${PRIV:-}" ] && [ -d "$PRIV" ] && [ -O "$PRIV" ]; then
   read -r -p 'BMC username: ' BMC_USER
-  curl --user "$BMC_USER" --cacert "$PRIV/bmc-ca.pem" --fail --silent --show-error \
+  curl --insecure --user "$BMC_USER" --fail --silent --show-error \
     https://REPLACE_SOURCE_BMC_HOST/redfish/v1/Systems
-  curl --user "$BMC_USER" --cacert "$PRIV/bmc-ca.pem" --fail --silent --show-error \
-    https://REPLACE_SOURCE_BMC_HOST/redfish/v1/Systems/REPLACE_SOURCE_SYSTEM_ID | jq '{UUID, SerialNumber, PowerState, HostName}'
+  curl --insecure --user "$BMC_USER" --fail --silent --show-error \
+    https://REPLACE_SOURCE_BMC_HOST/redfish/v1/Systems/REPLACE_SOURCE_SYSTEM_ID | jq '{UUID, SerialNumber, AssetTag, PowerState, HostName}'
   oc get node "$SOURCE" -o jsonpath='{.status.nodeInfo.systemUUID}{"\n"}'
 else
-  echo 'Stop: no private folder or CA. Run "Private directory and CA" first.' >&2
+  echo 'Stop: no private folder. Run "Private directory" first.' >&2
 fi
 ~~~
 
-**Stop check:** the Redfish `UUID` (and a serial or asset tag you trust)
-matches the `systemUUID` of SOURCE, and the Systems id is the one in the
-template. A swapped mapping power-cycles the wrong server. If it cannot be
-matched, confirm another way or **stop**.
+**Before configuring fencing:** confirm the BMC host is SOURCE's, the Redfish
+Systems ID matches the one in the template, and the Redfish `UUID` matches
+SOURCE's `systemUUID`. Also match
+`SerialNumber` or `AssetTag` to the owner's asset record. A swapped mapping
+power-cycles the wrong server. If it cannot be matched, confirm another way or
+**stop**.
 
 ### Fencing Secret
 
 SOURCE only; never create or reference a TARGET credential. Values never go in
 the repository or argv. The name must not already exist.
 
-Needs [Private directory and CA](#private-directory-and-ca) first. Paste the
-whole block at once. If the private folder (`PRIV`) is unset, missing, not yours,
-not owner-only (mode 700) or has no CA, the block prints one line and reads or
-writes nothing. Otherwise every step is chained, so a failure stops the rest.
+Needs [Private directory](#private-directory) first and a passed BMC mapping
+check. Paste the whole block at once. If the private folder (`PRIV`) is unset,
+missing, not yours or not owner-only (mode 700), the block prints one line and
+reads or writes nothing. Otherwise every step is chained, so a failure stops the
+rest.
 
 ~~~sh
 if [ -n "${PRIV:-}" ] && [ -d "$PRIV" ] && [ -O "$PRIV" ] \
-   && [ "$(stat -c %a "$PRIV")" = 700 ] && [ -s "$PRIV/bmc-ca.pem" ]; then
+   && [ "$(stat -c %a "$PRIV")" = 700 ]; then
   umask 077
   read -r -p 'BMC username: ' u && printf '%s' "$u" > "$PRIV/source.user" &&
   read -r -s -p 'BMC password: ' p && printf '%s' "$p" > "$PRIV/source.pass" && echo &&
@@ -234,19 +231,26 @@ if [ -n "${PRIV:-}" ] && [ -d "$PRIV" ] && [ -O "$PRIV" ] \
   oc label secret case02-bmc-source -n "$OPNS" host-recovery-lab.example.com/case=02
   unset u p
 else
-  echo 'Stop: no valid private folder. Run "Private directory and CA" first.' >&2
+  echo 'Stop: no valid private folder. Run "Private directory" first.' >&2
 fi
 ~~~
 
 Use a least-privilege BMC account allowed to read power state and reset. Keep
-`$PRIV` until the trust check is done, then securely remove it.
+`$PRIV` until the TLS check is done, then securely remove it.
 
-### BMC certificate trust
+<a id="bmc-certificate-trust"></a>
 
-`fence_redfish` verifies TLS unless `--ssl-insecure` is passed, so trust comes
-from the FAR image. Run a read-only `status` from a **Ready FAR manager pod on a
-node other than SOURCE**, with credentials on stdin. Record that pod and use it
-for later log capture.
+### BMC TLS mode
+
+For a self-signed BMC certificate with no issuing CA, use the value-less
+`--ssl-insecure` flag for the approved SOURCE BMC endpoint. For a trusted
+certificate, drop `--insecure` from the workstation requests and use its
+trusted CA bundle. Remove `ssl_insecure=1` from the status request and the
+`--ssl-insecure` entry from the template, and use the FAR image's CA trust.
+
+**1. Read-only check now.** Run `status` from a **Ready FAR manager pod on a
+node other than SOURCE**, with credentials on stdin. Record that pod for later
+log capture. First check the selected pod and the installed agent metadata.
 
 ~~~sh
 POD=$(oc get pods -n "$OPNS" -o json | jq -r --arg source "$SOURCE" '
@@ -255,22 +259,73 @@ POD=$(oc get pods -n "$OPNS" -o json | jq -r --arg source "$SOURCE" '
    | select(.spec.nodeName != $source)
    | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))]
   | first | .metadata.name // empty')
-oc get pod "$POD" -n "$OPNS" -o wide
-oc exec -n "$OPNS" "$POD" -c manager -- fence_redfish -o metadata | grep -Ei 'systems-uri|ssl|action'
-if [ -n "${PRIV:-}" ] && [ -s "$PRIV/source.user" ] && [ -s "$PRIV/source.pass" ]; then
-  printf 'ip=%s\nusername=%s\npassword=%s\nsystems-uri=/redfish/v1/Systems/%s\naction=status\n' \
-    REPLACE_SOURCE_BMC_HOST "$(cat "$PRIV/source.user")" "$(cat "$PRIV/source.pass")" REPLACE_SOURCE_SYSTEM_ID \
-    | oc exec -i -n "$OPNS" "$POD" -c manager -- fence_redfish
+if [ -n "$POD" ]; then
+  oc get pod "$POD" -n "$OPNS" -o wide &&
+    oc exec -n "$OPNS" "$POD" -c manager -- fence_redfish -o metadata |
+    grep -Ei 'systems[-_]uri|ssl[-_]insecure|action'
 else
-  echo 'Stop: Fencing Secret step not done; no credential files.' >&2
+  echo 'Stop: no Ready FAR manager pod off SOURCE.' >&2
 fi
 ~~~
 
-Expected `Status: ON`. An empty `$POD` means **stop**. A TLS error means the
-image does not trust the BMC CA: **stop**. Trust is a prerequisite; this test
-does not change the FAR image. `--ssl-insecure` is never the default. If the
-owner has approved a written, host-specific exception, record it as an exception
-on the results sheet and use only options listed in the installed metadata.
+Confirm the pod is Ready off SOURCE and that the metadata lists the Systems
+URI, insecure TLS and action options. Then run the read-only request:
+
+~~~sh
+if [ -n "${POD:-}" ] && [ -n "${PRIV:-}" ] && [ -s "$PRIV/source.user" ] && [ -s "$PRIV/source.pass" ]; then
+  printf 'ip=%s\nusername=%s\npassword=%s\nsystems-uri=/redfish/v1/Systems/%s\nssl_insecure=1\naction=status\n' \
+    REPLACE_SOURCE_BMC_HOST "$(cat "$PRIV/source.user")" "$(cat "$PRIV/source.pass")" REPLACE_SOURCE_SYSTEM_ID \
+    | oc exec -i -n "$OPNS" "$POD" -c manager -- fence_redfish
+else
+  echo 'Stop: select the FAR pod and complete the Fencing Secret step first.' >&2
+fi
+~~~
+
+Require `Status: ON`. An empty `$POD`, an option missing from the metadata or
+any other result means **stop**. Record the bypass as an approved host-specific
+exception on the results sheet.
+
+**2. Where the flag persists.** In the FAR template, under
+`spec.template.spec.nodeparameters`, as `--ssl-insecure` with an empty value for
+SOURCE only (the shipped [`01-far-template.yaml`](manifests/01-far-template.yaml)
+already has it):
+
+~~~yaml
+      nodeparameters:
+        --ssl-insecure:
+          REPLACE_SOURCE_NODE: ""
+~~~
+
+NHC creates a short-lived FenceAgentsRemediation object from the template during
+remediation. Save the setting on the template for future remediations.
+
+**Existing Case 02 setup only.** For a new setup, continue to A5 of the runbook
+with the supplied template. To update the existing template, first confirm
+the test's health check is paused and FAR is idle:
+
+~~~sh
+oc get nodehealthcheck case02-host-recovery -o jsonpath='{.spec.pauseRequests}{"\n"}'
+oc get fenceagentsremediation -n "$OPNS"
+~~~
+
+Continue only if both reads succeed, `pauseRequests` includes
+`case02-setup-hold`, and there are no remediation objects in the namespace.
+If the template already has the correct flag, use the readback below. Otherwise
+open the existing template:
+
+~~~sh
+oc edit fenceagentsremediationtemplate case02-far-redfish-reboot -n "$OPNS"
+~~~
+
+Add the entry shown above alongside `--ip` and `--systems-uri`, with SOURCE's exact
+node name in place of `REPLACE_SOURCE_NODE`. Save the same entry in your private
+manifest. Read the saved resource back and confirm the empty string is mapped
+to SOURCE only:
+
+~~~sh
+oc get fenceagentsremediationtemplate case02-far-redfish-reboot -n "$OPNS" \
+  -o jsonpath='{.spec.template.spec.nodeparameters}{"\n"}'
+~~~
 
 ### Dry-run
 

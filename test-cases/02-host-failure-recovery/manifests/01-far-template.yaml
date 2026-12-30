@@ -16,9 +16,11 @@
 # (ADMIN-GUIDE) with keys --username and --password. A parameter must not be
 # defined in both a Secret and this CR, so no username/password below.
 #
-# TLS is verified by default. Do not add --ssl-insecure. If the BMC certificate
-# is not trusted by the FAR image, STOP; any exception is a separate, approved,
-# host-specific decision (ADMIN-GUIDE "BMC certificate trust").
+# TLS: the working example is a self-signed BMC certificate with no CA, so the
+# value-less --ssl-insecure flag below is set for the SOURCE node only. It is an
+# approved, host-specific exception: still HTTPS, certificate identity unverified
+# (ADMIN-GUIDE "BMC TLS mode"). Site with a trusted certificate: delete the
+# --ssl-insecure block and use CA trust.
 #
 # OutOfServiceTaint removes pods and volume attachments on the failed node.
 # Timeouts are bounded test limits, not a recovery-time commitment.
@@ -44,5 +46,7 @@ spec:
           REPLACE_SOURCE_NODE: "REPLACE_SOURCE_BMC_HOST"
         --systems-uri:
           REPLACE_SOURCE_NODE: "/redfish/v1/Systems/REPLACE_SOURCE_SYSTEM_ID"
+        --ssl-insecure:
+          REPLACE_SOURCE_NODE: ""
       nodeSecretNames:
         REPLACE_SOURCE_NODE: case02-bmc-source

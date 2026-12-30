@@ -8,7 +8,8 @@ OCP: ______   Virtualization: ______   FAR operator: ______   NHC operator: ____
 SOURCE: ______   TARGET: ______   VM (reused or disposable): ______
 Approved destination hosts: ______   Actual destination after recovery: ______
 Abort rule and escalation contact (test limits, not a recovery-time claim): ______
-BMC certificate trust: trusted by the FAR image / approved host-specific exception (reference): ______
+BMC TLS mode: trusted certificate / self-signed with approved SOURCE-only `--ssl-insecure` exception (reference): ______
+BMC mapping confirmed before arming (host, Systems id, serial or asset tag): ______
 
 ## Final results (record separately)
 

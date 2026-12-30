@@ -21,7 +21,9 @@ spec:
   bmc:
     address: idrac-virtualmedia://REPLACE_BMC_HOST/redfish/v1/Systems/REPLACE_SYSTEM_ID
     credentialsName: REPLACE_BMC_SECRET_NAME
-    disableCertificateVerification: false
+    # true = skip BMC certificate verification for THIS host only. Set for an
+    # approved host with a self-signed certificate. Trusted certificate: false.
+    disableCertificateVerification: true
   bootMACAddress: REPLACE_BOOT_NIC_MAC
   bootMode: UEFI
   online: false

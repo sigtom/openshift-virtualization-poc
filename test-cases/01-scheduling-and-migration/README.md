@@ -31,6 +31,10 @@ This is **not continuous DRS or a CPU-load-balancing test**. The required
 scenario uses a documented no-PSI configuration. [CPU-aware balancing](OPTIONAL-CPU-AWARE.md)
 is optional and outside this walkthrough.
 
+For VMs already running together, see the
+[anti-affinity follow-up](RUNNING-ANTI-AFFINITY.md). It covers the live rule edit,
+then tests automatic separation with the rule present on the launcher.
+
 ## Test status
 
 Target OpenShift version: **4.21.31**. Complete preflight against the installed

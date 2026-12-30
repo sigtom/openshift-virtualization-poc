@@ -161,16 +161,19 @@ any item fails, do not edit the VM; pick another or use Option 2. Commands:
    stop before activating the health check.
 
 **A4. Create the BMC Secret (SOURCE only).** Private values, never in the
-repository. The FAR image must already trust the BMC's certificate; that is a
-prerequisite, not something this test changes. Follow these four steps **in
-this order**, in one terminal:
+repository. The working example is a self-signed BMC certificate with no CA, so
+the mapping check and the fencing flag use an HTTPS certificate bypass for
+SOURCE's BMC only (a site with a trusted certificate omits it). Follow these four
+steps **in this order**, in one terminal:
 
-1. [Private directory and CA](ADMIN-GUIDE.md#private-directory-and-ca): creates
-   the private folder (`PRIV`) and copies in the BMC CA. Start here.
-2. [BMC mapping](ADMIN-GUIDE.md#bmc-mapping): confirm the BMC is SOURCE's.
-3. [Fencing Secret](ADMIN-GUIDE.md#fencing-secret): needs step 1. It does nothing
-   and says why if the private folder is missing.
-4. [BMC certificate trust](ADMIN-GUIDE.md#bmc-certificate-trust): needs step 3.
+1. [Private directory](ADMIN-GUIDE.md#private-directory): creates the private
+   folder (`PRIV`). Start here.
+2. [BMC mapping](ADMIN-GUIDE.md#bmc-mapping): confirm the BMC, Systems ID and
+   serial or asset tag are SOURCE's before configuring fencing.
+3. [Fencing Secret](ADMIN-GUIDE.md#fencing-secret): create it after the mapping
+   check succeeds.
+4. [BMC TLS mode](ADMIN-GUIDE.md#bmc-tls-mode): run the read-only status check.
+   A5 creates the template with the SOURCE-only `--ssl-insecure` flag.
 
 **A5. Create the FAR template and the paused health check.** Fill the
 `REPLACE_*` values in your private copies of
