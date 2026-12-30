@@ -1,0 +1,11 @@
+# Case 07 setup - create only, one pool at a time. Creating this rolls a drain and
+# reboot through EVERY pool that inherits the worker config (custom pools included).
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-psi-enable
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  kernelArguments:
+    - psi=1

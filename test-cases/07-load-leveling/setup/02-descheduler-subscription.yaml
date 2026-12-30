@@ -1,0 +1,13 @@
+# Case 07 setup - create only. Skip if the package is already subscribed.
+# Manual approval: review the CSV, then approve only the intended InstallPlan.
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: cluster-kube-descheduler-operator
+  namespace: openshift-kube-descheduler-operator
+spec:
+  name: cluster-kube-descheduler-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  channel: stable
+  installPlanApproval: Manual

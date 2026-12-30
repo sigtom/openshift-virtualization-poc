@@ -1,0 +1,7 @@
+# Case 07 setup - create only. Skip if the namespace exists (see PLATFORM-SETUP.md).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-kube-descheduler-operator
+  labels:
+    openshift.io/cluster-monitoring: "true"

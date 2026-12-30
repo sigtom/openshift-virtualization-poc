@@ -26,3 +26,7 @@ here) proven in Predictive; eviction limits 1/1; a stop condition; and the
 same guarded snapshot/restore as RUNBOOK 7.2 and 7.9. If small VMs cannot
 move the metric past the threshold, the result is inconclusive - do not load
 whole hosts.
+
+That separate evaluation is now [Test 07: load-aware automatic live
+migration](../07-load-leveling/README.md). It uses its own reserved priority
+class and names; do not reuse this test's VMs, namespace or patches for it.
